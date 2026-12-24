@@ -49,17 +49,26 @@ local Config = {
 	SmoothHalfWidth = 30, -- inside these at capture counts as a smooth landing
 	SmoothMaxAngle = math.rad(15),
 
+	-- Requests. Dispatch offers RequestCount at a time. Each has a reason, which sets
+	-- how many animals travel and what it pays: Base coins, plus a bonus of BonusRate
+	-- coins for each second under par, up to BonusMax. Par is the route's cruise time
+	-- times ParFactor. StormBurn, where set, replaces Storm.BurnFactor for that flight.
+	RequestCount = 3,
+	ParFactor = 2,
+	Reasons = {
+		{ Key = "overcrowded", Label = "SHELTER IS FULL", Color = Color3.fromRGB(60, 120, 180), MinAnimals = 2, MaxAnimals = 3, Base = 100, BonusMax = 80, BonusRate = 1 },
+		{ Key = "disaster", Label = "FLOOD EVACUATION", Color = Color3.fromRGB(200, 95, 50), MinAnimals = 3, MaxAnimals = 3, Base = 140, BonusMax = 80, BonusRate = 1, StormBurn = 3.2 },
+		{ Key = "medical", Label = "NEEDS A VET", Color = Color3.fromRGB(185, 65, 110), MinAnimals = 1, MaxAnimals = 1, Base = 80, BonusMax = 160, BonusRate = 2 },
+		{ Key = "adoption", Label = "ADOPTION", Color = Color3.fromRGB(70, 150, 85), MinAnimals = 1, MaxAnimals = 2, Base = 110, BonusMax = 30, BonusRate = 1 },
+	},
+
 	-- Payout
-	BasePayout = 100,
 	RoughLandingPenalty = 20,
-	TimeBonusMax = 80,
-	TimeBonusPar = 180, -- seconds; the bonus shrinks to zero at this time
 	FuelOutPayoutWithCargo = 40,
 	FuelOutPayoutEmpty = 10,
-	CargoCount = 3,
 	-- An animal is drawn as a model when ReplicatedStorage.RescueFlight.AnimalModels (kept
 	-- in the place file) has one named after its Kind; otherwise it waits in a crate.
-	-- Name an animal here to put it on every mission, to judge its model; nil picks at random.
+	-- Name an animal here to put it on every board, to judge its model; nil picks at random.
 	FeaturedAnimal = nil,
 	ReunionSeconds = 4, -- the animals are shown at the strip this long before the result panel
 	AnimalModelScale = 1.6, -- larger than life, to read from the cockpit camera
@@ -83,11 +92,12 @@ local Config = {
 		Storm = "rbxassetid://9125742262",
 	},
 
-	-- Map. Yaw 0 faces -Z; the first strip is home.
+	-- Map. Yaw 0 faces -Z; the first strip is where the pilot starts. Name is the key
+	-- used in code; Town is what the player reads, and Label marks it on the minimap.
 	Strips = {
-		{ Name = "Home", Label = "H", Center = Vector3.new(0, 0, 0), Yaw = 0, Length = 400, Width = 60 },
-		{ Name = "Remote", Label = "R", Center = Vector3.new(600, 0, -3600), Yaw = math.rad(25), Length = 400, Width = 60 },
-		{ Name = "Diversion", Label = "D", Center = Vector3.new(-1100, 0, -1500), Yaw = math.rad(30), Length = 400, Width = 60 },
+		{ Name = "Home", Town = "Gull Harbor", Label = "G", Center = Vector3.new(0, 0, 0), Yaw = 0, Length = 400, Width = 60 },
+		{ Name = "Remote", Town = "Pine Ridge", Label = "P", Center = Vector3.new(600, 0, -3600), Yaw = math.rad(25), Length = 400, Width = 60 },
+		{ Name = "Diversion", Town = "Otter Creek", Label = "O", Center = Vector3.new(-1100, 0, -1500), Yaw = math.rad(30), Length = 400, Width = 60 },
 	},
 	MapBounds = { MinX = -1900, MaxX = 1900, MinZ = -4300, MaxZ = 700 },
 }

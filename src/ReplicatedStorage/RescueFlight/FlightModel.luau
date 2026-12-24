@@ -248,7 +248,8 @@ local function stepFlying(s, input, dt, cfg)
 
 	local burn = if s.boosting then cfg.BoostBurn else 1
 	if s.inStorm then
-		burn *= storm.BurnFactor
+		-- A request can make the storm fiercer than usual (weather.burnFactor).
+		burn *= s.weather.burnFactor or storm.BurnFactor
 	end
 	s.fuel -= burn * dt
 

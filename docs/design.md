@@ -108,18 +108,19 @@ Short vertical videos whose story is the game loop: a shelter out of time, a sto
 A grey-box prototype, single player, saved in the Studio place file with the scripts in this repository:
 
 - One plane, with steering, boost, fuel, and a glide when the fuel runs out.
-- Three strips: a base, a remote pickup and a diversion strip.
+- Three strips with town names: Gull Harbor, where the pilot starts, Pine Ridge and Otter Creek.
+- A request board, shown wherever the plane is parked: three requests, each with a pickup, a drop-off, named animals, one of the four reasons, and its own pay. The reasons change pay, urgency, how many animals travel and, for a flood, how fierce the storm is.
 - A storm front rolled fresh each flight, with wind, and a minimap that shows it.
 - Landing by choice, with approach gates and assisted touchdown.
-- Ten animal models. Three are picked at random each flight, hop aboard, and hop out at the other end.
+- Ten animal models. The ones on the request hop aboard, and hop out at the drop-off.
 - Phone, tablet and desktop layouts.
-- Unit tests for the flight rules.
+- Unit tests for the flight rules and the request rules.
 
-Not built: the request board, reasons, drop-offs other than base, capacity, the logbook, anything to spend coins on, saving, co-op, and icing. Sounds are placeholders.
+Not built: who is waiting at the hand-over, capacity, animal temperaments, the logbook, anything to spend coins on, saving, co-op, and icing. Sounds are placeholders.
 
 ## Build order from here
 
-1. **Requests and reasons.** A board with two or three cards, a reason on each, and drop-offs that are not always base. Mostly text and a little routing; changes the feel most for the least work.
+1. **Requests and reasons.** Built, as text: the hand-over does not yet show anyone waiting.
 2. **Capacity and temperament.** Room, weight and the fuel trade-off on the starter plane; one request needs a second trip. Animals that arrive scared or playful and settle in flight.
 3. **Logbook, and saving.** Saving needs the place published.
 4. **Later outcomes.**
