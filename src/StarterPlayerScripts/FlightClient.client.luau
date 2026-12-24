@@ -492,10 +492,16 @@ local animalMoves = {}
 local loadingUntil = 0
 local TINY = 0.15 -- size of an animal as it goes into, or comes out of, the plane
 
+-- On a small screen the animals are drawn larger still, or they are specks.
+local function animalScale()
+	local small = math.clamp((1 - hudScale.Scale) / 0.25, 0, 1)
+	return Config.AnimalModelScale * (1 + (Config.AnimalSmallScreenScale - 1) * small)
+end
+
 -- `position` is the centre of the crate-sized space the animal stands in.
 local function poseAnimal(entry, position, facing, scale)
 	if entry.isModel then
-		entry.instance:ScaleTo(Config.AnimalModelScale * scale)
+		entry.instance:ScaleTo(animalScale() * scale)
 		local feet = position - Vector3.new(0, 3, 0)
 		entry.instance:PivotTo(CFrame.lookAt(feet, feet + facing))
 	else
@@ -506,7 +512,7 @@ end
 
 local function labelAnimal(entry)
 	-- Staggered heights keep the names apart when the animals are seen end on.
-	entry.label = worldLabel(entry.spot + Vector3.new(0, 4 + entry.index * 7, 0), 700, Color3.fromRGB(255, 235, 190))
+	entry.label = worldLabel(entry.spot + Vector3.new(0, 4 * animalScale() + entry.index * 7, 0), 700, Color3.fromRGB(255, 235, 190))
 	entry.label.label.TextSize = 14
 	entry.label.label.Text = string.format("%s the %s", entry.animal.Name, entry.animal.Kind)
 end
@@ -595,7 +601,9 @@ local function placeCrates(stripName, besidePlane, from)
 	for index, animal in mission.animals do
 		local spot
 		if besidePlane then
-			spot = planeSpot + side * (strip.Width / 2 + 6) + fwd * (14 + index * 16)
+			-- Fanned out, the nearest one widest, so none hides behind another from the cockpit.
+			local fan = (#mission.animals - index) * 5.5 * animalScale()
+			spot = planeSpot + side * (strip.Width / 2 + 6 + fan) + fwd * (14 + index * 16)
 		else
 			local offset = side * (strip.Width / 2 + 14) + fwd * ((index - (#mission.animals + 1) / 2) * 12)
 			spot = strip.Center + offset + Vector3.new(0, 5, 0)
