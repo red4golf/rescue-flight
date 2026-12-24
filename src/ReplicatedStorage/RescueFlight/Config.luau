@@ -138,6 +138,12 @@ local Config = {
 		{ Name = "Remote", Town = "Pine Ridge", Label = "P", Center = Vector3.new(600, 0, -3600), Yaw = math.rad(25), Length = 400, Width = 60 },
 		{ Name = "Diversion", Town = "Otter Creek", Label = "O", Center = Vector3.new(-1100, 0, -1500), Yaw = math.rad(30), Length = 400, Width = 60 },
 	},
+	-- The logbook keeps the newest MaxEntries flights in full; totals remember the rest.
+	-- The server refuses flights reported less than MinSecondsBetween apart.
+	-- News of what became of the animals on a flight arrives once the pilot has flown
+	-- NewsAfterFlights more flights, or the next time they come back to play.
+	Logbook = { MaxEntries = 40, MinSecondsBetween = 20, NewsAfterFlights = 1, StoreName = "RescueFlightPilots" },
+
 	MapBounds = { MinX = -1900, MaxX = 1900, MinZ = -4300, MaxZ = 700 },
 }
 

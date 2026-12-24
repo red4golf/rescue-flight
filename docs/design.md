@@ -116,16 +116,20 @@ A grey-box prototype, single player, saved in the Studio place file with the scr
 - Capacity. The plane holds two medium crates. Each animal has a size and a weight: a large dog fills the plane, two small animals share a crate space. A request that does not fit in one load takes a second trip, which adds pay. Two crates never reach the 600 lb limit, so what weight costs is range: a loaded plane burns fuel faster.
 - Temperament. Each animal starts scared or playful. A scared one settles over time in the air; a storm or a rough landing unsettles any of them. Each animal that arrives relaxed adds a care bonus. How the plane is flown matters: gentle flying settles them, holding the controls hard over or boosting does not. The pilot carries three treats per request, each calming the most nervous animal aboard. A very nervous animal, or any unsettled one in a storm or thrown about, may be sick in its crate, which costs a cleaning fee. Their mood shows on the card, on their name label, in how they move, in lines during the flight and at the hand-over.
 - Phone, tablet and desktop layouts.
-- Unit tests for the flight rules and the request rules.
+- A logbook, opened from the request board: totals, and the newest 40 flights with each animal by name, the reason, the route, and how it took to the flight.
+- Saving. A server script keeps each pilot's logbook and coins in a data store keyed by user ID. It checks every flight the client reports against what the game could produce, and refuses reports that come too close together. Flying itself still runs on the player's own device. Saving only works once the place is published; until then the logbook lasts for the session and says so.
+- Later news. After the pilot's next flight, or the next time they come back, the logbook entry for an earlier flight gains a line about each animal: adopted, on the mend, safe until the water goes down. The Logbook button on the board says when there is news. The lines are a small fixed set chosen by reason, and do not yet depend on how the animal took to the flight.
+- A map built from terrain: sea, an island under each strip with mown ground around the runway, low islets between the strips, and tall islands on the horizon outside the flying area. Nothing inside the flying area is taller than the lowest flying height, because the plane does not collide with anything. Drifting clouds overhead, and the storm drawn as dark cloud over a faint column of rain. `studio/build_terrain.luau` rebuilds it.
+- Unit tests for the flight rules, the request rules, the logbook, later news, and saving and loading.
 
-Not built: who is waiting at the hand-over, trading fuel for load, the logbook, anything to spend coins on, saving, co-op, and icing. Sounds are placeholders.
+Not built: who is waiting at the hand-over, trading fuel for load, anything to spend coins on, co-op, and icing. Sounds are placeholders.
 
 ## Build order from here
 
 1. **Requests and reasons.** Built, as text: the hand-over does not yet show anyone waiting.
 2. **Capacity and temperament.** Built. Fuel is always full, so there is no choice yet between fuel and load.
-3. **Logbook, and saving.** Saving needs the place published.
-4. **Later outcomes.**
+3. **Logbook, and saving.** Built. Saving is untested against a real data store: that needs the place published.
+4. **Later outcomes.** Built as a first version: fixed lines by reason.
 5. **A second plane, bought with coins.**
 6. **Co-op.**
 

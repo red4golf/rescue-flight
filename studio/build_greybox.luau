@@ -1,6 +1,8 @@
 -- Builds the grey-box map and input bindings in the open place.
 -- Run it in Studio's command bar (or through the Studio connection) in Edit mode.
 -- Safe to run again: it replaces Workspace.GreyBox and ReplicatedStorage.Inputs.
+-- Run build_terrain.luau after it: that replaces the flat sea, island discs, rocks and
+-- slab clouds made here with terrain and a real sky.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

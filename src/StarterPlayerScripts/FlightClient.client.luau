@@ -13,6 +13,7 @@ local shared = ReplicatedStorage:WaitForChild("RescueFlight")
 local Config = require(shared:WaitForChild("Config"))
 local FlightModel = require(shared:WaitForChild("FlightModel"))
 local Requests = require(shared:WaitForChild("Requests"))
+local Logbook = require(shared:WaitForChild("Logbook"))
 
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("FlightContext")
 local steerAction = context:WaitForChild("Steer")
@@ -527,6 +528,273 @@ local weather, state, mission
 local coins = 0
 local messageUntil = 0
 
+---------------------------------------------------------------------------
+-- Logbook: kept by the server, shown from the request board
+---------------------------------------------------------------------------
+
+local logbook = Logbook.new()
+local logbookSaved = false
+local remotes = nil
+local freshNews = {} -- When stamps of flights with news the pilot has not yet read
+local freshCount = 0
+local logbookButton
+
+local function addNews(fresh)
+	if type(fresh) ~= "table" then
+		return
+	end
+	for _, when in fresh do
+		if not freshNews[when] then
+			freshNews[when] = true
+			freshCount += 1
+		end
+	end
+	if logbookButton then
+		logbookButton.Text = if freshCount > 0 then "Logbook: news!" else "Logbook"
+		logbookButton.BackgroundColor3 = if freshCount > 0 then Color3.fromRGB(200, 150, 40) else Color3.fromRGB(70, 90, 140)
+	end
+end
+
+-- Takes the server's copy of the logbook as the truth.
+local function adoptLogbook(book, saved, fresh)
+	logbook = Logbook.clean(Config, book)
+	logbookSaved = saved == true
+	coins = logbook.Coins
+	addNews(fresh)
+end
+
+task.spawn(function()
+	remotes = shared:WaitForChild("Remotes", 10)
+	if remotes then
+		local ok, book, saved, fresh = pcall(function()
+			return remotes:WaitForChild("GetLogbook"):InvokeServer()
+		end)
+		if ok and book then
+			adoptLogbook(book, saved, fresh)
+		end
+	end
+end)
+
+-- Writes a finished flight in the logbook: here at once, so it shows straight away,
+-- and on the server, which keeps the copy that counts.
+local function logFlight(entry)
+	Logbook.record(Config, logbook, entry, os.time())
+	coins = logbook.Coins
+	if remotes then
+		task.spawn(function()
+			local ok, book, saved, fresh = pcall(function()
+				return remotes.RecordFlight:InvokeServer(entry)
+			end)
+			if ok and book then
+				adoptLogbook(book, saved, fresh)
+			end
+		end)
+	else
+		addNews(Logbook.hear(Config, logbook, false))
+	end
+end
+
+logbookButton = new("TextButton", {
+	Name = "LogbookButton",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -12, 0, 3),
+	Size = UDim2.fromOffset(124, 32),
+	BackgroundColor3 = Color3.fromRGB(70, 90, 140),
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "Logbook",
+	ZIndex = 9,
+}, boardPanel)
+new("UICorner", { CornerRadius = UDim.new(0, 8) }, logbookButton)
+
+local logbookPanel = new("Frame", {
+	Name = "Logbook",
+	Position = boardPanel.Position,
+	Size = boardPanel.Size,
+	BackgroundColor3 = Color3.fromRGB(20, 25, 35),
+	BorderSizePixel = 0,
+	Active = true,
+	Visible = false,
+	ZIndex = 20,
+}, gui)
+new("UICorner", { CornerRadius = UDim.new(0, 14) }, logbookPanel)
+new("TextLabel", {
+	Name = "Title",
+	Position = UDim2.fromOffset(14, 6),
+	Size = UDim2.new(1, -140, 0, 26),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBold,
+	TextSize = 17,
+	TextColor3 = Color3.new(1, 1, 1),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "Logbook",
+	ZIndex = 21,
+}, logbookPanel)
+local logbookClose = new("TextButton", {
+	Name = "Close",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -12, 0, 3),
+	Size = UDim2.fromOffset(124, 32),
+	BackgroundColor3 = Color3.fromRGB(50, 140, 80),
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "Back",
+	ZIndex = 21,
+}, logbookPanel)
+new("UICorner", { CornerRadius = UDim.new(0, 8) }, logbookClose)
+local logbookTotals = new("TextLabel", {
+	Name = "Totals",
+	Position = UDim2.fromOffset(14, 36),
+	Size = UDim2.new(1, -28, 0, 36),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 13,
+	TextColor3 = Color3.fromRGB(200, 208, 222),
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	ZIndex = 21,
+}, logbookPanel)
+local logbookList = new("ScrollingFrame", {
+	Name = "Entries",
+	Position = UDim2.fromOffset(10, 76),
+	Size = UDim2.new(1, -20, 1, -84),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 6,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ZIndex = 21,
+}, logbookPanel)
+new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, logbookList)
+
+local function showLogbook(visible)
+	logbookPanel.Visible = visible
+	if not visible then
+		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+			GuiService.SelectedObject = logbookButton
+		end
+		return
+	end
+	logbookTotals.Text = string.format(
+		"%d flight%s, %d animal%s flown, %d arrived relaxed. %s",
+		logbook.Flights,
+		if logbook.Flights == 1 then "" else "s",
+		logbook.Animals,
+		if logbook.Animals == 1 then "" else "s",
+		logbook.Relaxed,
+		if logbookSaved then "Saved between sessions." else "Not saved here: this logbook lasts until you leave."
+	)
+	for _, child in logbookList:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	if #logbook.Entries == 0 then
+		new("TextLabel", {
+			Size = UDim2.new(1, -8, 0, 40),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 14,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = "No flights yet. Every animal you fly will be written here.",
+			ZIndex = 22,
+		}, logbookList)
+	end
+	for index, entry in logbook.Entries do
+		local words = Logbook.describe(Config, entry)
+		local row = new("Frame", {
+			Name = "Entry" .. index,
+			Size = UDim2.new(1, -8, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = Color3.fromRGB(38, 46, 62),
+			BorderSizePixel = 0,
+			LayoutOrder = index,
+			ZIndex = 21,
+		}, logbookList)
+		new("UICorner", { CornerRadius = UDim.new(0, 8) }, row)
+		new("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, row)
+		new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, row)
+		local head = new("Frame", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 22 }, row)
+		local tag = new("TextLabel", {
+			Size = UDim2.fromOffset(130, 20),
+			BackgroundColor3 = words.color,
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+			TextColor3 = Color3.new(1, 1, 1),
+			Text = words.label,
+			ZIndex = 22,
+		}, head)
+		new("UICorner", { CornerRadius = UDim.new(0, 6) }, tag)
+		new("TextLabel", {
+			Position = UDim2.fromOffset(138, 0),
+			Size = UDim2.new(1, -138, 1, 0),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Text = string.format("%s  (%s)", words.route, words.detail),
+			ZIndex = 22,
+		}, head)
+		new("TextLabel", {
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 13,
+			TextColor3 = Color3.fromRGB(255, 235, 190),
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = table.concat(words.animals, "\n"),
+			LayoutOrder = 2,
+			ZIndex = 22,
+		}, row)
+		if #words.news > 0 then
+			-- News not read before is marked, and brighter.
+			local isNew = freshNews[entry.When] == true
+			new("TextLabel", {
+				Name = "News",
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1,
+				Font = if isNew then Enum.Font.GothamBold else Enum.Font.GothamMedium,
+				TextSize = 13,
+				TextColor3 = if isNew then Color3.fromRGB(255, 220, 80) else Color3.fromRGB(150, 220, 170),
+				TextWrapped = true,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Text = (if isNew then "NEW  " else "Since then: ") .. table.concat(words.news, " "),
+				LayoutOrder = 3,
+				ZIndex = 22,
+			}, row)
+		end
+	end
+	-- Opening the logbook reads the news.
+	freshNews = {}
+	freshCount = 0
+	addNews({})
+	logbookList.CanvasPosition = Vector2.zero
+	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+		GuiService.SelectedObject = logbookClose
+	end
+end
+logbookButton.Activated:Connect(function()
+	showLogbook(true)
+end)
+logbookClose.Activated:Connect(function()
+	showLogbook(false)
+end)
+-- Test hook: DebugLogbook opens (true) or closes (false) the logbook.
+player:GetAttributeChangedSignal("DebugLogbook"):Connect(function()
+	showLogbook(player:GetAttribute("DebugLogbook") == true)
+end)
+
 -- Puts the request's animals beside a runway, or clears them when aboard. An animal
 -- whose kind has a model in ReplicatedStorage.RescueFlight.AnimalModels is shown as
 -- itself; the rest wait in crates. They hop to and from the plane rather than popping.
@@ -805,20 +1073,41 @@ local function drawStorm()
 		disc:Destroy()
 	end
 	table.clear(stormDiscs)
-	for _, cell in weather.cells do
+	for index, cell in weather.cells do
+		-- The rain: a faint column that shows exactly where the storm is.
 		new("Part", {
 			Name = "Cell",
 			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(400, cell.Radius * 2, cell.Radius * 2),
-			CFrame = CFrame.new(cell.Center + Vector3.new(0, 200, 0)) * CFrame.Angles(0, 0, math.pi / 2),
-			Color = Color3.fromRGB(50, 50, 60),
+			Size = Vector3.new(330, cell.Radius * 2, cell.Radius * 2),
+			CFrame = CFrame.new(cell.Center + Vector3.new(0, 165, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+			Color = Color3.fromRGB(70, 76, 92),
 			Material = Enum.Material.SmoothPlastic,
-			Transparency = 0.5,
+			Transparency = 0.72,
 			Anchored = true,
 			CanCollide = false,
 			CanQuery = false,
 			CastShadow = false,
 		}, stormFolder)
+		-- The cloud: dark billows heaped above the rain, over the highest flying height.
+		local puffs = Random.new(index * 97 + math.floor(cell.Center.X))
+		for puff = 1, 9 do
+			local angle = puff / 9 * math.pi * 2 + puffs:NextNumber(-0.3, 0.3)
+			local out = if puff == 1 then 0 else cell.Radius * puffs:NextNumber(0.35, 0.8)
+			local size = cell.Radius * puffs:NextNumber(0.55, 0.85)
+			local shade = puffs:NextInteger(105, 145)
+			new("Part", {
+				Name = "Puff",
+				Shape = Enum.PartType.Ball,
+				Size = Vector3.new(size, size, size) * 1.6,
+				Position = cell.Center + Vector3.new(math.cos(angle) * out, 330 + size * 0.55 + puffs:NextNumber(0, 60), math.sin(angle) * out),
+				Color = Color3.fromRGB(shade, shade + 2, shade + 8),
+				Material = Enum.Material.SmoothPlastic,
+				Anchored = true,
+				CanCollide = false,
+				CanQuery = false,
+				CastShadow = false,
+			}, stormFolder)
+		end
 		local disc = mapDisc(cell.Center, cell.Radius, Color3.fromRGB(105, 110, 130), 0)
 		disc.ZIndex = 4
 		table.insert(stormDiscs, disc)
@@ -831,9 +1120,16 @@ end
 -- Ends the mission. The result panel waits for `delay` seconds first, so the animals
 -- can be seen arriving before it covers them.
 local resultShowAt = nil
-local function finish(title, payout, detail, delay)
+-- `toStrip`, `delivered` and `animals` say what goes in the logbook: where the plane
+-- stopped, whether that was the drop-off, and which animals it had carried there.
+local function finish(title, payout, detail, delay, toStrip, delivered, animals)
 	mission.done = true
-	coins += payout
+	local outcomes = {}
+	for _, animal in animals do
+		local name = animal.Name
+		table.insert(outcomes, { Name = name, Mood = mission.request.Moods[name], Calm = mission.calm[name], Sick = mission.sick[name] == true })
+	end
+	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes))
 	resultPanel.Text = string.format("%s\n\n%s\nPayout: %d coins. Time: %d s", title, detail, payout, mission.elapsed)
 	resultShowAt = os.clock() + (delay or 0)
 end
@@ -866,6 +1162,7 @@ local function acceptRequest(index)
 	mission.phase = "outbound"
 	mission.request = request
 	mission.words = Requests.describe(Config, request)
+	showLogbook(false)
 	mission.animals = request.Animals
 	mission.waiting = table.clone(request.Animals)
 	for _, animal in request.Animals do
@@ -1136,7 +1433,7 @@ local function arrive(stripName, touchdown)
 		if cleanup > 0 then
 			detail ..= string.format(" Cleaning the plane -%d.", cleanup)
 		end
-		finish("Delivered to " .. town(stripName), payout, detail, Config.ReunionSeconds)
+		finish("Delivered to " .. town(stripName), payout, detail, Config.ReunionSeconds, stripName, true, mission.delivered)
 		return true
 	elseif stripName == request.Pickup and mission.phase == "outbound" then
 		placeCrates(stripName, true, "previous", mission.waiting)
@@ -1272,9 +1569,9 @@ local function handleEvent(event)
 			local safe = string.format("%s %s safe at %s.", Requests.names(mission.aboard), if #mission.aboard > 1 then "are" else "is", where)
 			placeCrates(event.strip, true, "plane", mission.aboard)
 			say(safe, Config.ReunionSeconds)
-			finish("Out of fuel: glided to " .. where, Config.FuelOutPayoutWithCargo, safe .. "\nReduced payout.", Config.ReunionSeconds)
+			finish("Out of fuel: glided to " .. where, Config.FuelOutPayoutWithCargo, safe .. "\nReduced payout.", Config.ReunionSeconds, event.strip, false, mission.aboard)
 		else
-			finish("Out of fuel: glided to " .. where, Config.FuelOutPayoutEmpty, "You glided in before reaching the animals.")
+			finish("Out of fuel: glided to " .. where, Config.FuelOutPayoutEmpty, "You glided in before reaching the animals.", 0, event.strip, false, {})
 		end
 	end
 end
@@ -1516,6 +1813,10 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 		player:SetAttribute("Reason", if mission.request then mission.request.Reason.Key else "")
 		player:SetAttribute("Aboard", #mission.aboard)
 		player:SetAttribute("Treats", mission.treats)
+		player:SetAttribute("LogFlights", logbook.Flights)
+		player:SetAttribute("LogAnimals", logbook.Animals)
+		player:SetAttribute("LogSaved", logbookSaved)
+		player:SetAttribute("LogNews", freshCount)
 		player:SetAttribute("Sick", mission.sickCount)
 		player:SetAttribute("Handling", mission.handling)
 		player:SetAttribute("Waiting", #mission.waiting)

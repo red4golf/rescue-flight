@@ -1,0 +1,92 @@
+-- Keeps each pilot's logbook while they play, and loads and saves it.
+-- In Studio this lives at ServerStorage.RescueFlight.Profiles.
+-- The store is passed in, so tests can use a fake one: it needs GetAsync(key) and
+-- UpdateAsync(key, callback), like a Roblox data store. A nil store, or one whose
+-- calls fail (an unpublished place has no data stores), means nothing is saved and
+-- the logbook lasts only for the session.
+
+local Profiles = {}
+Profiles.__index = Profiles
+
+-- Keys carry the user ID in a fixed pattern, so Roblox can delete a player's data
+-- automatically when they ask to be forgotten.
+function Profiles.key(userId)
+	return "User_" .. userId
+end
+
+function Profiles.new(cfg, Logbook, store)
+	return setmetatable({ cfg = cfg, Logbook = Logbook, store = store, sessions = {} }, Profiles)
+end
+
+-- Loads a pilot's logbook, or starts a new one. Returns the logbook, whether
+-- storage could be read, and the flights that news has just arrived for (see
+-- Logbook.hear): a pilot coming back hears about every flight from before. If storage
+-- could not be read nothing is written back for this session, so a failed load can
+-- never overwrite a saved logbook with an empty one.
+function Profiles:load(userId)
+	local session = self.sessions[userId]
+	if session then
+		return session.book, session.stored, {}
+	end
+	local stored, raw = false, nil
+	if self.store then
+		stored, raw = pcall(function()
+			return self.store:GetAsync(Profiles.key(userId))
+		end)
+	end
+	session = { book = self.Logbook.clean(self.cfg, if stored then raw else nil), stored = stored, dirty = false, lastRecord = nil }
+	self.sessions[userId] = session
+	local fresh = self.Logbook.hear(self.cfg, session.book, true)
+	session.dirty = #fresh > 0
+	return session.book, session.stored, fresh
+end
+
+-- Writes a pilot's logbook if it has changed. Returns true if it is safely stored.
+function Profiles:save(userId)
+	local session = self.sessions[userId]
+	if not session or not session.stored then
+		return false
+	end
+	if not session.dirty then
+		return true
+	end
+	local book = session.book
+	local ok = pcall(function()
+		self.store:UpdateAsync(Profiles.key(userId), function()
+			return book, { userId }
+		end)
+	end)
+	if ok then
+		session.dirty = false
+	end
+	return ok
+end
+
+-- Records a flight a client reports. Returns the logbook and the earlier flights
+-- that news has just arrived for, or nil if the report was refused: no session, not
+-- a real entry, or sooner after the last one than any flight could be.
+function Profiles:record(userId, rawEntry, now)
+	local session = self.sessions[userId]
+	if not session then
+		return nil
+	end
+	if session.lastRecord and now - session.lastRecord < self.cfg.Logbook.MinSecondsBetween then
+		return nil
+	end
+	local entry = self.Logbook.record(self.cfg, session.book, rawEntry, now)
+	if not entry then
+		return nil
+	end
+	session.lastRecord = now
+	session.dirty = true
+	return session.book, self.Logbook.hear(self.cfg, session.book, false)
+end
+
+-- Saves and forgets a pilot who has left.
+function Profiles:release(userId)
+	local saved = self:save(userId)
+	self.sessions[userId] = nil
+	return saved
+end
+
+return Profiles
