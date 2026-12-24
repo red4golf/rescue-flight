@@ -103,6 +103,17 @@ for _, strip in Config.Strips do
 		local threshold = strip.Center - fwd * (strip.Length / 2)
 		for _, distance in Config.GateDistances do
 			local centre = threshold - fwd * distance + Vector3.new(0, 20 + distance * 0.11, 0)
+			-- Leave out a gate that would hang over another strip's airspace.
+			local crowded = false
+			for _, other in Config.Strips do
+				local offset = (centre - other.Center) * Vector3.new(1, 0, 1)
+				if other ~= strip and offset.Magnitude < Config.GateClearance then
+					crowded = true
+				end
+			end
+			if crowded then
+				continue
+			end
 			local frame = CFrame.lookAt(centre, centre + fwd)
 			local bars = {
 				{ Vector3.new(120, 3, 3), CFrame.new(0, 35, 0) },

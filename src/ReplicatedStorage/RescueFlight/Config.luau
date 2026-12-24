@@ -14,7 +14,7 @@ local Config = {
 	GlideSpeed = 60,
 
 	-- Fuel
-	FuelCapacity = 70,
+	FuelCapacity = 72,
 	BoostBurn = 2.2, -- fuel per second while boosting (cruise is 1)
 	RefuelRate = 30,
 
@@ -29,8 +29,8 @@ local Config = {
 		CellRadius = 400,
 		SpacingMin = 560, -- between cell centres; under 800 leaves a neck, not a gap
 		SpacingMax = 860,
-		WestEndMin = -700, -- x of the westernmost cell centre
-		WestEndMax = -300,
+		WestEndMin = -550, -- x of the westernmost cell centre
+		WestEndMax = -250,
 		FrontZMin = -2300,
 		FrontZMax = -1950,
 		ZJitter = 120,
@@ -41,6 +41,7 @@ local Config = {
 
 	-- Landing assist
 	GateDistances = { 400, 750, 1100 }, -- from the runway threshold
+	GateClearance = 800, -- no gate is built this close to another strip
 	CaptureDistance = 400, -- assist takes over inside the last gate
 	CaptureHalfWidth = 90,
 	CaptureMaxAlt = 170,
