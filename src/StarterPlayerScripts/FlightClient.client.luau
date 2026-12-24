@@ -292,7 +292,10 @@ local approachText = readout(130, 18)
 local messageText = readout(156, 18)
 messageText.Size = UDim2.fromOffset(560, 48)
 messageText.TextWrapped = true
-messageText.TextYAlignment = Enum.TextYAlignment.Top
+-- Messages sit just above the action button, clear of the labels pinned to the world.
+messageText.AnchorPoint = Vector2.new(0.5, 1)
+messageText.Position = UDim2.new(0.5, 0, 1, -110)
+messageText.TextYAlignment = Enum.TextYAlignment.Bottom
 
 local statusText = new("TextLabel", {
 	AnchorPoint = Vector2.new(1, 0),
@@ -478,9 +481,14 @@ local function animalNames()
 	return table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
 end
 
--- Puts the mission's animals in crates beside a runway, or clears them when aboard.
+-- Puts the mission's animals beside a runway, or clears them when aboard. An animal
+-- whose kind has a model in ReplicatedStorage.RescueFlight.AnimalModels is shown as
+-- itself; the rest wait in crates.
+local animalModels = ReplicatedStorage.RescueFlight:FindFirstChild("AnimalModels")
 local crateLabels = {}
-local function placeCrates(stripName)
+-- With besidePlane they gather next to the parked plane, where the camera can see them;
+-- otherwise they wait at the middle of the strip.
+local function placeCrates(stripName, besidePlane)
 	for _, entry in crateLabels do
 		removeWorldLabel(entry)
 	end
@@ -490,22 +498,42 @@ local function placeCrates(stripName)
 	if not strip then
 		return
 	end
-	local fwd = FlightModel.forward(strip.Yaw)
-	local side = FlightModel.right(strip.Yaw)
+	-- The plane may still be turning to its parked heading, so use where it will end up.
+	local yaw = if besidePlane then state.parkYaw else strip.Yaw
+	local fwd = FlightModel.forward(yaw)
+	local side = FlightModel.right(yaw)
 	for index, animal in mission.animals do
-		local offset = side * (strip.Width / 2 + 14) + fwd * ((index - (#mission.animals + 1) / 2) * 12)
-		local crate = new("Part", {
-			Name = animal.Name,
-			Size = Vector3.new(6, 6, 6),
-			CFrame = CFrame.new(strip.Center + offset + Vector3.new(0, 5, 0)) * CFrame.Angles(0, strip.Yaw, 0),
-			Color = Color3.fromRGB(200, 160, 90),
-			Material = Enum.Material.WoodPlanks,
-			Anchored = true,
-			CanCollide = false,
-			CanQuery = false,
-		}, crateFolder)
-		-- Staggered heights keep the names apart when the crates are seen end on.
-		local entry = worldLabel(crate.Position + Vector3.new(0, 4 + index * 5, 0), 700, Color3.fromRGB(255, 235, 190))
+		local spot
+		if besidePlane then
+			local base = Vector3.new(state.parkPos.X, strip.Center.Y, state.parkPos.Z)
+			spot = base + side * (strip.Width / 2 + 6) + fwd * (14 + index * 16) + Vector3.new(0, 5, 0)
+		else
+			local offset = side * (strip.Width / 2 + 14) + fwd * ((index - (#mission.animals + 1) / 2) * 12)
+			spot = strip.Center + offset + Vector3.new(0, 5, 0)
+		end
+		local template = animalModels and animalModels:FindFirstChild(animal.Kind)
+		if template then
+			-- Standing on the ground, facing the runway.
+			local model = template:Clone()
+			model.Name = animal.Name
+			model:ScaleTo(Config.AnimalModelScale)
+			local feet = spot - Vector3.new(0, 3, 0)
+			model:PivotTo(CFrame.lookAt(feet, feet - side))
+			model.Parent = crateFolder
+		else
+			new("Part", {
+				Name = animal.Name,
+				Size = Vector3.new(6, 6, 6),
+				CFrame = CFrame.new(spot) * CFrame.Angles(0, yaw, 0),
+				Color = Color3.fromRGB(200, 160, 90),
+				Material = Enum.Material.WoodPlanks,
+				Anchored = true,
+				CanCollide = false,
+				CanQuery = false,
+			}, crateFolder)
+		end
+		-- Staggered heights keep the names apart when the animals are seen end on.
+		local entry = worldLabel(spot + Vector3.new(0, 4 + index * 5, 0), 700, Color3.fromRGB(255, 235, 190))
 		entry.label.TextSize = 14
 		entry.label.Text = string.format("%s the %s", animal.Name, animal.Kind)
 		table.insert(crateLabels, entry)
@@ -521,7 +549,13 @@ local function newMission()
 	state = FlightModel.new(Config, weather)
 	local pool = table.clone(Config.Animals)
 	local animals = {}
-	for _ = 1, math.min(Config.CargoCount, #pool) do
+	for index, animal in pool do
+		if animal.Name == Config.FeaturedAnimal then
+			table.insert(animals, table.remove(pool, index))
+			break
+		end
+	end
+	for _ = #animals + 1, math.min(Config.CargoCount, #pool + #animals) do
 		table.insert(animals, table.remove(pool, rng:NextInteger(1, #pool)))
 	end
 	mission = { phase = "outbound", animals = animals, cargo = 0, elapsed = 0, rough = 0, started = false, done = false }
@@ -566,11 +600,14 @@ local function say(text, seconds)
 	messageUntil = os.clock() + (seconds or 4)
 end
 
-local function finish(title, payout, detail)
+-- Ends the mission. The result panel waits for `delay` seconds first, so the animals
+-- can be seen arriving before it covers them.
+local resultShowAt = nil
+local function finish(title, payout, detail, delay)
 	mission.done = true
 	coins += payout
 	resultPanel.Text = string.format("%s\n\n%s\nPayout: %d coins\nTime: %d s", title, detail, payout, mission.elapsed)
-	resultPanel.Visible = true
+	resultShowAt = os.clock() + (delay or 0)
 end
 
 -- The landing assist only takes the plane at strips the pilot means to land at: the
@@ -593,6 +630,7 @@ local function doAction()
 	end
 	if mission.done then
 		newMission()
+		resultShowAt = nil
 		resultPanel.Visible = false
 		say(string.format("New mission. %s are waiting at Remote.", animalNames()), 6)
 	elseif state.strip == "Remote" and mission.phase == "outbound" then
@@ -625,10 +663,11 @@ local function handleEvent(event)
 			local bonus = timeBonus()
 			local penalty = mission.rough * Config.RoughLandingPenalty
 			local payout = math.max(0, Config.BasePayout + bonus - penalty)
-			placeCrates("Home")
-			say(touchdown, 4)
-			finish("Rescue complete", payout, string.format("%s are home.\nTime bonus %d, rough landings -%d.", animalNames(), bonus, penalty))
+			placeCrates("Home", true)
+			say(string.format("%s %s are home!", touchdown, animalNames()), Config.ReunionSeconds)
+			finish("Rescue complete", payout, string.format("%s are home.\nTime bonus %d, rough landings -%d.", animalNames(), bonus, penalty), Config.ReunionSeconds)
 		elseif event.strip == "Remote" and mission.phase == "outbound" then
+			placeCrates("Remote", true)
 			say(touchdown .. " The animals are waiting: load them.", 6)
 		else
 			say(string.format("%s Refuelling at %s. Take off when the tank is full.", touchdown, event.strip), 6)
@@ -637,8 +676,9 @@ local function handleEvent(event)
 		say(string.format("Out of fuel. Gliding to %s.", event.strip), 6)
 	elseif event.name == "glidedIn" then
 		if mission.cargo > 0 then
-			placeCrates(event.strip)
-			finish((if event.strip == "Home" then "Out of fuel: glided home" else "Diverted: out of fuel"), Config.FuelOutPayoutWithCargo, string.format("%s are safe at %s.\nReduced payout.", animalNames(), event.strip))
+			placeCrates(event.strip, true)
+			say(string.format("%s are safe at %s.", animalNames(), event.strip), Config.ReunionSeconds)
+			finish((if event.strip == "Home" then "Out of fuel: glided home" else "Diverted: out of fuel"), Config.FuelOutPayoutWithCargo, string.format("%s are safe at %s.\nReduced payout.", animalNames(), event.strip), Config.ReunionSeconds)
 		else
 			finish((if event.strip == "Home" then "Out of fuel: glided home" else "Diverted: out of fuel"), Config.FuelOutPayoutEmpty, string.format("You glided in to %s before reaching the animals.", event.strip))
 		end
@@ -717,6 +757,10 @@ local function updateHud(input)
 
 	if os.clock() > messageUntil then
 		messageText.Text = ""
+	end
+	if resultShowAt and os.clock() >= resultShowAt then
+		resultShowAt = nil
+		resultPanel.Visible = true
 	end
 
 	statusText.Text = string.format(

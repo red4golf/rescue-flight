@@ -57,6 +57,13 @@ local Config = {
 	FuelOutPayoutWithCargo = 40,
 	FuelOutPayoutEmpty = 10,
 	CargoCount = 3,
+	-- Art trial: this animal is on every mission so its model can be judged. An animal
+	-- is drawn as a model when ReplicatedStorage.RescueFlight.AnimalModels (kept in the
+	-- place file) has one named after its Kind; otherwise it waits in a crate. Set to
+	-- nil to go back to a purely random pick.
+	FeaturedAnimal = "Biscuit",
+	ReunionSeconds = 4, -- the animals are shown at the strip this long before the result panel
+	AnimalModelScale = 1.6, -- larger than life, to read from the cockpit camera
 	Animals = {
 		{ Name = "Biscuit", Kind = "beagle" },
 		{ Name = "Pepper", Kind = "tabby cat" },
