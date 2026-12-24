@@ -224,7 +224,9 @@ local function removeWorldLabel(entry)
 end
 
 for _, strip in Config.Strips do
-	markers[strip.Name] = worldLabel(strip.Center + Vector3.new(0, 70, 0), math.huge, Color3.new(1, 1, 1)).label
+	local entry = worldLabel(strip.Center + Vector3.new(0, 70, 0), math.huge, Color3.new(1, 1, 1))
+	entry.hideWhenParked = true -- on the ground they only get in the way of the animals' names
+	markers[strip.Name] = entry.label
 end
 
 local function button(name, text, position, size, color)
@@ -504,7 +506,7 @@ end
 
 local function labelAnimal(entry)
 	-- Staggered heights keep the names apart when the animals are seen end on.
-	entry.label = worldLabel(entry.spot + Vector3.new(0, 4 + entry.index * 5, 0), 700, Color3.fromRGB(255, 235, 190))
+	entry.label = worldLabel(entry.spot + Vector3.new(0, 4 + entry.index * 7, 0), 700, Color3.fromRGB(255, 235, 190))
 	entry.label.label.TextSize = 14
 	entry.label.label.Text = string.format("%s the %s", entry.animal.Name, entry.animal.Kind)
 end
@@ -577,8 +579,16 @@ local function placeCrates(stripName, besidePlane, from)
 	if not strip then
 		return
 	end
-	-- The plane may still be turning to its parked heading, so use where it will end up.
-	local yaw = if besidePlane then state.parkYaw else strip.Yaw
+	-- A parked plane always ends up facing its next destination, and the animals stand on
+	-- its right, where the camera sees them clear of the minimap. So they wait on the side
+	-- that will be the plane's right once it faces home, and never have to cross the runway.
+	local yaw
+	if besidePlane then
+		yaw = state.parkYaw -- the plane may still be turning, so use where it will end up
+	else
+		local toHome = Config.Strips[1].Center - strip.Center
+		yaw = if FlightModel.forward(strip.Yaw):Dot(toHome) >= 0 then strip.Yaw else strip.Yaw + math.pi
+	end
 	local fwd = FlightModel.forward(yaw)
 	local side = FlightModel.right(yaw)
 	local planeSpot = Vector3.new(state.parkPos.X, strip.Center.Y + 5, state.parkPos.Z)
@@ -612,7 +622,10 @@ local function placeCrates(stripName, besidePlane, from)
 		if from == "plane" then
 			hopAnimal(entry, planeSpot, spot, (index - 1) * 0.3, 0.9, 3, TINY, 1, labelAnimal)
 		elseif from == "previous" and previous[index] then
-			hopAnimal(entry, previous[index], spot, (index - 1) * 0.15, 1.6, 6, 1, 1, labelAnimal)
+			-- A steady pace, however far they have to come.
+			local distance = (spot - previous[index]).Magnitude
+			local duration = math.clamp(distance / 30, 0.6, 2.5)
+			hopAnimal(entry, previous[index], spot, (index - 1) * 0.15, duration, math.max(2, math.round(distance / 10)), 1, 1, labelAnimal)
 		else
 			poseAnimal(entry, spot, entry.facing, 1)
 			labelAnimal(entry)
@@ -880,6 +893,9 @@ local function updateHud(input)
 	for _, entry in worldLabels do
 		local point, onScreen = camera:WorldToViewportPoint(entry.position)
 		local visible = onScreen and (entry.position - camera.CFrame.Position).Magnitude < entry.maxDistance
+		if entry.hideWhenParked and state.mode == "parked" then
+			visible = false
+		end
 		entry.label.Visible = visible
 		if visible then
 			entry.label.Position = UDim2.fromOffset(point.X, point.Y)
