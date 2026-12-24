@@ -144,12 +144,12 @@ return function(t)
 
 	-- Every load fits the plane, and between them the loads carry every animal once.
 	t.test("splits animals into loads the plane can carry", function()
-		local liftable = cfg.Plane.Payload - cfg.Plane.PilotWeight
+		local liftable = cfg.Planes[1].Payload - cfg.Planes[1].PilotWeight
 		local loads = Requests.trips(cfg, cfg.Animals)
 		local seen, count = {}, 0
 		for _, load in loads do
 			local spaces, weight = Requests.loadOf(load)
-			expect.truthy(spaces <= cfg.Plane.Spaces)
+			expect.truthy(spaces <= cfg.Planes[1].Spaces)
 			expect.truthy(weight <= liftable)
 			for _, a in load do
 				expect.falsy(seen[a.Name])
@@ -273,6 +273,55 @@ return function(t)
 		expect.equal(care, 2 * cfg.Temperament.CareBonus)
 		expect.equal(payout, 140 + care)
 		expect.equal(bonus + penalty, 0)
+	end)
+
+	-- The six-seater has twice the room, and dispatch sends it bigger groups.
+	t.test("the six-seater carries more in one trip", function()
+		local six = Requests.planeNamed(cfg, "six")
+		expect.truthy(six)
+		expect.equal(Requests.planeNamed(cfg, "nonsense"), nil)
+		expect.equal(#Requests.trips(cfg, { animal("Moose"), animal("Scout") }, six), 1)
+		expect.equal(#Requests.trips(cfg, { animal("Moose"), animal("Scout"), animal("Pepper") }, six), 2)
+		expect.truthy(Requests.loadBurn(cfg, { animal("Moose") }, six) < Requests.loadBurn(cfg, { animal("Moose") }))
+	end)
+
+	t.test("requests for the six-seater fit it, and big groups pay more", function()
+		local six = Requests.planeNamed(cfg, "six")
+		local liftable = six.Payload - six.PilotWeight
+		local big, twoTrips, total = 0, 0, 0
+		for seed = 1, 200 do
+			local seen = {}
+			for _, request in Requests.roll(cfg, Random.new(seed), "Home", nil, six) do
+				total += 1
+				expect.truthy(#request.Animals >= 1)
+				expect.truthy(#request.Animals <= Requests.maxAnimals(request.Reason, six))
+				expect.truthy(request.Trips <= request.Reason.MaxTrips)
+				for _, load in Requests.trips(cfg, request.Animals, six) do
+					local spaces, weight = Requests.loadOf(load)
+					expect.truthy(spaces <= six.Spaces)
+					expect.truthy(weight <= liftable)
+				end
+				for _, a in request.Animals do
+					expect.falsy(seen[a.Name])
+					seen[a.Name] = true
+				end
+				local extra = math.max(0, #request.Animals - request.Reason.MaxAnimals)
+				expect.equal(request.Pay, request.Reason.Base + (request.Trips - 1) * cfg.ExtraTripPay + extra * cfg.ExtraAnimalPay)
+				big += if extra > 0 then 1 else 0
+				twoTrips += if request.Trips > 1 then 1 else 0
+			end
+		end
+		expect.truthy(big > 0)
+		-- Most of what took the four-seater two trips now takes one.
+		expect.truthy(twoTrips < total * 0.15)
+	end)
+
+	t.test("the four-seater is never offered the big groups", function()
+		for seed = 1, 100 do
+			for _, request in Requests.roll(cfg, Random.new(seed), "Home") do
+				expect.truthy(#request.Animals <= request.Reason.MaxAnimals)
+			end
+		end
 	end)
 
 	-- A request can make the storm fiercer than the map's usual one.

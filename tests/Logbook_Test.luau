@@ -140,6 +140,84 @@ return function(t)
 		expect.truthy(diverted.animals[1]:find("is safe"))
 	end)
 
+	t.test("a plane is bought with coins, once, and becomes the one flown", function()
+		local book = Logbook.new()
+		local six = cfg.Planes[2]
+		expect.equal(book.Plane, "four")
+		local ok, why = Logbook.buy(cfg, book, "six")
+		expect.falsy(ok)
+		expect.truthy(why:find("more coins"))
+		expect.equal(book.Plane, "four")
+		book.Coins = six.Price + 25
+		expect.truthy(Logbook.buy(cfg, book, "six"))
+		expect.equal(book.Coins, 25)
+		expect.equal(book.Plane, "six")
+		expect.equal(#book.Planes, 2)
+		book.Coins = six.Price
+		expect.falsy(Logbook.buy(cfg, book, "six"))
+		expect.equal(book.Coins, six.Price)
+		expect.falsy(Logbook.buy(cfg, book, "jumbo"))
+		expect.falsy(Logbook.buy(cfg, book, 6))
+	end)
+
+	t.test("only a plane the pilot owns can be chosen", function()
+		local book = Logbook.new()
+		expect.falsy(Logbook.choose(cfg, book, "six"))
+		expect.equal(book.Plane, "four")
+		book.Coins = 10000
+		Logbook.buy(cfg, book, "six")
+		expect.truthy(Logbook.choose(cfg, book, "four"))
+		expect.equal(book.Plane, "four")
+		expect.truthy(Logbook.choose(cfg, book, "six"))
+		expect.falsy(Logbook.choose(cfg, book, nil))
+	end)
+
+	t.test("stored planes are checked on the way in", function()
+		local book = Logbook.clean(cfg, { Coins = 5, Planes = { "six", "six", "jumbo", 4 }, Plane = "six" })
+		expect.equal(#book.Planes, 2)
+		expect.equal(book.Plane, "six")
+		-- Flying a plane that is not owned falls back to the starter.
+		local cheat = Logbook.clean(cfg, { Planes = {}, Plane = "six" })
+		expect.equal(cheat.Plane, "four")
+		expect.equal(#cheat.Planes, 1)
+		-- A logbook saved before there were planes still loads.
+		local old = Logbook.clean(cfg, { Coins = 40, Flights = 2 })
+		expect.equal(old.Plane, "four")
+		expect.equal(old.Coins, 40)
+	end)
+
+	t.test("a bought plane is kept between sessions", function()
+		local store = { data = {} }
+		function store:GetAsync(key) return self.data[key] end
+		function store:UpdateAsync(key, callback)
+			local http = game:GetService("HttpService")
+			self.data[key] = http:JSONDecode(http:JSONEncode((callback(self.data[key]))))
+		end
+		local first = Profiles.new(cfg, Logbook, store)
+		first:load(9)
+		expect.equal(first:plane(9, "six", false), nil)
+		expect.equal(first:plane(9, "six", true), nil)
+		first:grant(9, cfg.Planes[2].Price)
+		local book = first:plane(9, "six", false)
+		expect.equal(book.Coins, 0)
+		expect.equal(book.Plane, "six")
+		expect.truthy(first:plane(9, "four", true))
+		first:release(9)
+
+		local second = Profiles.new(cfg, Logbook, store)
+		local again = second:load(9)
+		expect.equal(again.Plane, "four")
+		expect.equal(#again.Planes, 2)
+		expect.equal(second:plane(12345, "four", true), nil)
+	end)
+
+	t.test("a big group flown in the six-seater is accepted", function()
+		local four = { { Name = "Biscuit", Mood = "playful", Calm = 1 }, { Name = "Clover", Mood = "playful", Calm = 1 }, { Name = "Pepper", Mood = "playful", Calm = 1 }, { Name = "Juniper", Mood = "playful", Calm = 1 }, { Name = "Olive", Mood = "playful", Calm = 1 } }
+		local entry = Logbook.cleanEntry(cfg, flight({ Reason = "overcrowded", Animals = four, Payout = 1e9 }))
+		expect.equal(#entry.Animals, 4)
+		expect.equal(entry.Payout, Logbook.maxPayout(cfg, Logbook.reasonNamed(cfg, "overcrowded")))
+	end)
+
 	t.test("news of a flight arrives after the next flight", function()
 		local book = Logbook.new()
 		Logbook.record(cfg, book, flight(), 1000)

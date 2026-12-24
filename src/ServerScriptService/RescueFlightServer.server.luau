@@ -7,6 +7,7 @@
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local shared = ReplicatedStorage:WaitForChild("RescueFlight")
@@ -29,6 +30,12 @@ getLogbook.Parent = remotes
 local recordFlight = Instance.new("RemoteFunction")
 recordFlight.Name = "RecordFlight"
 recordFlight.Parent = remotes
+local buyPlane = Instance.new("RemoteFunction")
+buyPlane.Name = "BuyPlane"
+buyPlane.Parent = remotes
+local choosePlane = Instance.new("RemoteFunction")
+choosePlane.Name = "ChoosePlane"
+choosePlane.Parent = remotes
 remotes.Parent = shared
 
 -- Returns the pilot's logbook, whether it is being saved, and the flights that news
@@ -46,6 +53,36 @@ recordFlight.OnServerInvoke = function(player, rawEntry)
 		return nil
 	end
 	return book, profiles:save(player.UserId), fresh
+end
+
+-- Buys a plane with the pilot's coins, or switches to one they own. Each returns the
+-- logbook and whether it was saved, or nil if it was refused.
+local function planeRequest(owned)
+	return function(player, key)
+		profiles:load(player.UserId)
+		local book = profiles:plane(player.UserId, key, owned)
+		if not book then
+			return nil
+		end
+		return book, profiles:save(player.UserId)
+	end
+end
+buyPlane.OnServerInvoke = planeRequest(false)
+choosePlane.OnServerInvoke = planeRequest(true)
+
+-- Test hook, in Studio only: setting a player's DebugGrant attribute on the server
+-- gives that pilot the coins.
+if RunService:IsStudio() then
+	local function watch(player)
+		player:GetAttributeChangedSignal("DebugGrant"):Connect(function()
+			profiles:load(player.UserId)
+			profiles:grant(player.UserId, player:GetAttribute("DebugGrant"))
+		end)
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
 end
 
 Players.PlayerRemoving:Connect(function(player)

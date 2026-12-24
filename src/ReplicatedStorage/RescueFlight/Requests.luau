@@ -55,6 +55,21 @@ function Requests.crossesStorm(weather, a, b)
 	return false
 end
 
+-- The plane with this key, or nil.
+function Requests.planeNamed(cfg, key)
+	for _, plane in cfg.Planes do
+		if plane.Key == key then
+			return plane
+		end
+	end
+	return nil
+end
+
+-- The most animals dispatch will ask this plane to move for a reason.
+function Requests.maxAnimals(reason, plane)
+	return if plane.BigRequests then reason.BigAnimals or reason.MaxAnimals else reason.MaxAnimals
+end
+
 -- The crate spaces and the weight, crates included, that a group of animals takes up.
 function Requests.loadOf(animals)
 	local spaces, weight = 0, 0
@@ -66,9 +81,10 @@ function Requests.loadOf(animals)
 end
 
 -- Splits animals into the loads the plane can carry, biggest animals first. Each load
--- fits the plane's crate spaces and what it can lift once the pilot is aboard.
-function Requests.trips(cfg, animals)
-	local plane = cfg.Plane
+-- fits the plane's crate spaces and what it can lift once the pilot is aboard. `plane`
+-- here and below is one of cfg.Planes; left out, it is the starter plane.
+function Requests.trips(cfg, animals, plane)
+	plane = plane or cfg.Planes[1]
 	local liftable = plane.Payload - plane.PilotWeight
 	local bySize = table.clone(animals)
 	table.sort(bySize, function(a, b)
@@ -96,16 +112,17 @@ function Requests.trips(cfg, animals)
 end
 
 -- How much faster the plane burns fuel with these animals aboard: weight costs range.
-function Requests.loadBurn(cfg, animals)
+function Requests.loadBurn(cfg, animals, plane)
 	local _, weight = Requests.loadOf(animals)
-	return 1 + weight * cfg.Plane.BurnPerPound
+	return 1 + weight * (plane or cfg.Planes[1]).BurnPerPound
 end
 
 -- Offers cfg.RequestCount requests to a pilot parked at the strip named `fromName`.
 -- Each picks up at another strip and drops off somewhere other than its pickup. No
 -- two share a route, a reason or an animal, and none needs more trips than its reason
 -- allows. `weather` (optional) marks the requests whose direct route runs through the storm.
-function Requests.roll(cfg, rng, fromName, weather)
+function Requests.roll(cfg, rng, fromName, weather, plane)
+	plane = plane or cfg.Planes[1]
 	local from = stripNamed(cfg, fromName)
 	local routes = {}
 	for _, pickup in cfg.Strips do
@@ -131,7 +148,7 @@ function Requests.roll(cfg, rng, fromName, weather)
 	local requests = {}
 	for index = 1, math.min(cfg.RequestCount, #routes, #reasons) do
 		local route, reason = routes[index], reasons[index]
-		local wanted = rng:NextInteger(reason.MinAnimals, reason.MaxAnimals)
+		local wanted = rng:NextInteger(reason.MinAnimals, Requests.maxAnimals(reason, plane))
 		local animals = {}
 		for at = #pool, 1, -1 do
 			if #animals >= wanted then
@@ -139,7 +156,7 @@ function Requests.roll(cfg, rng, fromName, weather)
 			end
 			-- An animal that would mean one trip too many stays in the pool for another request.
 			table.insert(animals, pool[at])
-			if #Requests.trips(cfg, animals) > reason.MaxTrips then
+			if #Requests.trips(cfg, animals, plane) > reason.MaxTrips then
 				table.remove(animals)
 			else
 				table.remove(pool, at)
@@ -151,7 +168,7 @@ function Requests.roll(cfg, rng, fromName, weather)
 			moods[animal.Name] = if isScared then "scared" else "playful"
 			scared += if isScared then 1 else 0
 		end
-		local loads = Requests.trips(cfg, animals)
+		local loads = Requests.trips(cfg, animals, plane)
 		local spaces, weight = Requests.loadOf(animals)
 		local out = flatDistance(from.Center, route.pickup.Center)
 		local leg = flatDistance(route.pickup.Center, route.dropoff.Center)
@@ -166,7 +183,7 @@ function Requests.roll(cfg, rng, fromName, weather)
 			Trips = #loads,
 			Spaces = spaces,
 			Weight = weight,
-			Pay = reason.Base + (#loads - 1) * cfg.ExtraTripPay,
+			Pay = reason.Base + (#loads - 1) * cfg.ExtraTripPay + math.max(0, #animals - reason.MaxAnimals) * cfg.ExtraAnimalPay,
 			Distance = distance,
 			Par = distance / cfg.CruiseSpeed * cfg.ParFactor,
 			Stormy = weather ~= nil

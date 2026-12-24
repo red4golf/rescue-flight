@@ -82,6 +82,35 @@ function Profiles:record(userId, rawEntry, now)
 	return session.book, self.Logbook.hear(self.cfg, session.book, false)
 end
 
+-- Buys a plane for a pilot, or (with `owned`) switches to one they own. Returns the
+-- logbook, or nil if it was refused.
+function Profiles:plane(userId, key, owned)
+	local session = self.sessions[userId]
+	if not session then
+		return nil
+	end
+	local ok
+	if owned then
+		ok = self.Logbook.choose(self.cfg, session.book, key)
+	else
+		ok = self.Logbook.buy(self.cfg, session.book, key)
+	end
+	if not ok then
+		return nil
+	end
+	session.dirty = true
+	return session.book
+end
+
+-- Gives a pilot coins. For tests in Studio only.
+function Profiles:grant(userId, coins)
+	local session = self.sessions[userId]
+	if session and type(coins) == "number" then
+		session.book.Coins = math.max(0, session.book.Coins + math.floor(coins))
+		session.dirty = true
+	end
+end
+
 -- Saves and forgets a pilot who has left.
 function Profiles:release(userId)
 	local saved = self:save(userId)

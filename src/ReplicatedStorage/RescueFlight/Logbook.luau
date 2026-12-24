@@ -9,7 +9,7 @@ local Logbook = {}
 Logbook.Version = 1
 
 function Logbook.new()
-	return { Version = Logbook.Version, Coins = 0, Flights = 0, Animals = 0, Relaxed = 0, Entries = {} }
+	return { Version = Logbook.Version, Coins = 0, Flights = 0, Animals = 0, Relaxed = 0, Entries = {}, Plane = "four", Planes = { "four" } }
 end
 
 local function reasonNamed(cfg, key)
@@ -38,9 +38,46 @@ local function wholeNumber(value, low, high)
 	return math.clamp(math.floor(value), low, high)
 end
 
--- The most a request for this reason can pay, with every bonus and nothing taken off.
+-- The most animals any plane is asked to carry for this reason.
+function Logbook.maxAnimals(reason)
+	return math.max(reason.MaxAnimals, reason.BigAnimals or 0)
+end
+
+-- The most a request for this reason can pay, in any plane, with every bonus and
+-- nothing taken off.
 function Logbook.maxPayout(cfg, reason)
-	return reason.Base + (reason.MaxTrips - 1) * cfg.ExtraTripPay + reason.BonusMax + reason.MaxAnimals * cfg.Temperament.CareBonus
+	local most = Logbook.maxAnimals(reason)
+	return reason.Base
+		+ (reason.MaxTrips - 1) * cfg.ExtraTripPay
+		+ (most - reason.MaxAnimals) * cfg.ExtraAnimalPay
+		+ reason.BonusMax
+		+ most * cfg.Temperament.CareBonus
+end
+
+-- Buys a plane with the logbook's coins and makes it the one flown. Returns true, or
+-- false and why not.
+function Logbook.buy(cfg, book, key)
+	local plane = type(key) == "string" and Requests.planeNamed(cfg, key)
+	if not plane then
+		return false, "There is no such plane."
+	elseif table.find(book.Planes, plane.Key) then
+		return false, "You already own it."
+	elseif book.Coins < plane.Price then
+		return false, string.format("%d more coins needed.", plane.Price - book.Coins)
+	end
+	book.Coins -= plane.Price
+	table.insert(book.Planes, plane.Key)
+	book.Plane = plane.Key
+	return true
+end
+
+-- Makes a plane the pilot owns the one flown. Returns whether it did.
+function Logbook.choose(cfg, book, key)
+	if type(key) ~= "string" or not table.find(book.Planes, key) or not Requests.planeNamed(cfg, key) then
+		return false
+	end
+	book.Plane = key
+	return true
 end
 
 -- Builds the entry for a finished flight. `outcomes` lists the animals carried, each
@@ -77,7 +114,7 @@ function Logbook.cleanEntry(cfg, raw)
 	end
 	local animals, seen = {}, {}
 	for index, rawAnimal in raw.Animals do
-		if type(index) ~= "number" or #animals >= reason.MaxAnimals then
+		if type(index) ~= "number" or #animals >= Logbook.maxAnimals(reason) then
 			break
 		end
 		local animal = type(rawAnimal) == "table" and type(rawAnimal.Name) == "string" and animalNamed(cfg, rawAnimal.Name)
@@ -169,6 +206,15 @@ function Logbook.clean(cfg, raw)
 	book.Flights = wholeNumber(raw.Flights, 0, 1e7)
 	book.Animals = wholeNumber(raw.Animals, 0, 1e7)
 	book.Relaxed = wholeNumber(raw.Relaxed, 0, book.Animals)
+	-- Planes: only ones the game knows, each once; the starter plane is always owned.
+	if type(raw.Planes) == "table" then
+		for index, key in raw.Planes do
+			if type(index) == "number" and type(key) == "string" and Requests.planeNamed(cfg, key) and not table.find(book.Planes, key) then
+				table.insert(book.Planes, key)
+			end
+		end
+	end
+	Logbook.choose(cfg, book, raw.Plane)
 	if type(raw.Entries) == "table" then
 		for index, rawEntry in raw.Entries do
 			if type(index) ~= "number" or #book.Entries >= cfg.Logbook.MaxEntries then

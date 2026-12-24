@@ -49,27 +49,62 @@ end
 local world = new("Folder", { Name = "LocalFlight" }, workspace)
 local planeParts = {}
 
-local function planePart(name, size, offset, color)
-	local part = new("Part", {
-		Name = name,
-		Size = size,
-		Color = color,
-		Material = Enum.Material.SmoothPlastic,
-		Anchored = true,
-		CanCollide = false,
-		CanQuery = false,
-		CastShadow = false,
-	}, world)
-	table.insert(planeParts, { part = part, offset = offset })
-end
+-- The plane being flown, one of Config.Planes, and the flight settings with its speeds.
+local plane = Config.Planes[1]
+local flightCfg = setmetatable({}, { __index = Config })
 
 local grey = Color3.fromRGB(190, 190, 195)
 local dark = Color3.fromRGB(90, 90, 100)
-planePart("Fuselage", Vector3.new(4, 4, 18), CFrame.new(0, 0, 0), grey)
-planePart("Wing", Vector3.new(32, 0.6, 6), CFrame.new(0, 1.6, -1), grey)
-planePart("Tailplane", Vector3.new(11, 0.5, 3), CFrame.new(0, 0.5, 8), grey)
-planePart("Fin", Vector3.new(0.6, 5, 4), CFrame.new(0, 3.5, 8), dark)
-planePart("Nose", Vector3.new(3, 3, 2), CFrame.new(0, 0, -10), dark)
+local cream = Color3.fromRGB(232, 226, 210)
+local teal = Color3.fromRGB(40, 130, 140)
+-- Each plane as boxes: name, size, offset from the plane's centre, colour.
+local planeShapes = {
+	-- High wing, short cabin.
+	four = {
+		{ "Fuselage", Vector3.new(4, 4, 18), CFrame.new(0, 0, 0), grey },
+		{ "Wing", Vector3.new(32, 0.6, 6), CFrame.new(0, 1.6, -1), grey },
+		{ "Tailplane", Vector3.new(11, 0.5, 3), CFrame.new(0, 0.5, 8), grey },
+		{ "Fin", Vector3.new(0.6, 5, 4), CFrame.new(0, 3.5, 8), dark },
+		{ "Nose", Vector3.new(3, 3, 2), CFrame.new(0, 0, -10), dark },
+	},
+	-- Low wing, longer and wider cabin, a stripe down the side.
+	six = {
+		{ "Fuselage", Vector3.new(5, 4.6, 23), CFrame.new(0, 0, 0), cream },
+		{ "Stripe", Vector3.new(5.2, 0.9, 19), CFrame.new(0, 0.2, 0), teal },
+		{ "Wing", Vector3.new(38, 0.7, 7), CFrame.new(0, -1.7, -1.5), cream },
+		{ "WingTipLeft", Vector3.new(1.2, 0.8, 7), CFrame.new(-19, -1.7, -1.5), teal },
+		{ "WingTipRight", Vector3.new(1.2, 0.8, 7), CFrame.new(19, -1.7, -1.5), teal },
+		{ "Tailplane", Vector3.new(13, 0.5, 3.5), CFrame.new(0, 0.8, 10.5), cream },
+		{ "Fin", Vector3.new(0.7, 6, 5), CFrame.new(0, 4.2, 10), teal },
+		{ "Windscreen", Vector3.new(4.4, 1.6, 5), CFrame.new(0, 2.2, -4), dark },
+		{ "Nose", Vector3.new(3.6, 3.4, 2.5), CFrame.new(0, -0.2, -12.7), dark },
+	},
+}
+
+-- Swaps the boxes and the speeds for those of a plane.
+local function buildPlane(to)
+	plane = to
+	flightCfg.CruiseSpeed = plane.CruiseSpeed
+	flightCfg.BoostSpeed = plane.BoostSpeed
+	for _, entry in planeParts do
+		entry.part:Destroy()
+	end
+	table.clear(planeParts)
+	for _, shape in planeShapes[plane.Key] do
+		local part = new("Part", {
+			Name = shape[1],
+			Size = shape[2],
+			Color = shape[4],
+			Material = Enum.Material.SmoothPlastic,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CastShadow = false,
+		}, world)
+		table.insert(planeParts, { part = part, offset = shape[3] })
+	end
+end
+buildPlane(plane)
 
 local markers = {} -- strip name labels, made once the HUD exists
 
@@ -428,7 +463,7 @@ new("TextLabel", {
 	TextSize = 17,
 	TextColor3 = Color3.new(1, 1, 1),
 	TextXAlignment = Enum.TextXAlignment.Left,
-	Text = "Requests from dispatch: choose one",
+	Text = "Requests from dispatch",
 	ZIndex = 9,
 }, boardPanel)
 local boardCards = new("Frame", {
@@ -538,6 +573,7 @@ local remotes = nil
 local freshNews = {} -- When stamps of flights with news the pilot has not yet read
 local freshCount = 0
 local logbookButton
+local applyPlane -- set further down: puts the pilot in the plane the logbook says they fly
 
 local function addNews(fresh)
 	if type(fresh) ~= "table" then
@@ -561,6 +597,9 @@ local function adoptLogbook(book, saved, fresh)
 	logbookSaved = saved == true
 	coins = logbook.Coins
 	addNews(fresh)
+	if applyPlane then
+		applyPlane()
+	end
 end
 
 task.spawn(function()
@@ -598,10 +637,10 @@ logbookButton = new("TextButton", {
 	Name = "LogbookButton",
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -12, 0, 3),
-	Size = UDim2.fromOffset(124, 32),
+	Size = UDim2.fromOffset(112, 32),
 	BackgroundColor3 = Color3.fromRGB(70, 90, 140),
 	Font = Enum.Font.GothamBold,
-	TextSize = 14,
+	TextSize = 13,
 	TextColor3 = Color3.new(1, 1, 1),
 	Text = "Logbook",
 	ZIndex = 9,
@@ -793,6 +832,216 @@ end)
 -- Test hook: DebugLogbook opens (true) or closes (false) the logbook.
 player:GetAttributeChangedSignal("DebugLogbook"):Connect(function()
 	showLogbook(player:GetAttribute("DebugLogbook") == true)
+end)
+
+---------------------------------------------------------------------------
+-- Hangar: the planes, bought with coins and chosen from the request board
+---------------------------------------------------------------------------
+
+local hangarButton = new("TextButton", {
+	Name = "HangarButton",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -130, 0, 3),
+	Size = UDim2.fromOffset(84, 32),
+	BackgroundColor3 = Color3.fromRGB(70, 90, 140),
+	Font = Enum.Font.GothamBold,
+	TextSize = 13,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "Hangar",
+	ZIndex = 9,
+}, boardPanel)
+new("UICorner", { CornerRadius = UDim.new(0, 8) }, hangarButton)
+
+local hangarPanel = new("Frame", {
+	Name = "Hangar",
+	Position = boardPanel.Position,
+	Size = boardPanel.Size,
+	BackgroundColor3 = Color3.fromRGB(20, 25, 35),
+	BorderSizePixel = 0,
+	Active = true,
+	Visible = false,
+	ZIndex = 20,
+}, gui)
+new("UICorner", { CornerRadius = UDim.new(0, 14) }, hangarPanel)
+local hangarTitle = new("TextLabel", {
+	Name = "Title",
+	Position = UDim2.fromOffset(14, 6),
+	Size = UDim2.new(1, -140, 0, 26),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBold,
+	TextSize = 17,
+	TextColor3 = Color3.new(1, 1, 1),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "Hangar",
+	ZIndex = 21,
+}, hangarPanel)
+local hangarClose = new("TextButton", {
+	Name = "Close",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -12, 0, 3),
+	Size = UDim2.fromOffset(112, 32),
+	BackgroundColor3 = Color3.fromRGB(50, 140, 80),
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "Back",
+	ZIndex = 21,
+}, hangarPanel)
+new("UICorner", { CornerRadius = UDim.new(0, 8) }, hangarClose)
+local hangarList = new("ScrollingFrame", {
+	Name = "Planes",
+	Position = UDim2.fromOffset(10, 42),
+	Size = UDim2.new(1, -20, 1, -50),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 6,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ZIndex = 21,
+}, hangarPanel)
+new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, hangarList)
+
+local showHangar
+
+-- Buys the plane, or switches to it if it is already owned. The server decides.
+local hangarBusy = false
+local function hangarAction(key)
+	if hangarBusy or not mission or mission.phase ~= "board" then
+		return
+	end
+	hangarBusy = true
+	local owned = table.find(logbook.Planes, key) ~= nil
+	if remotes then
+		local ok, book, saved = pcall(function()
+			return remotes[if owned then "ChoosePlane" else "BuyPlane"]:InvokeServer(key)
+		end)
+		if ok and book then
+			adoptLogbook(book, saved)
+		end
+	else
+		if owned then
+			Logbook.choose(Config, logbook, key)
+		else
+			Logbook.buy(Config, logbook, key)
+		end
+		coins = logbook.Coins
+		if applyPlane then
+			applyPlane()
+		end
+	end
+	hangarBusy = false
+	if hangarPanel.Visible then
+		showHangar(true)
+	end
+end
+
+showHangar = function(visible)
+	hangarPanel.Visible = visible
+	if not visible then
+		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+			GuiService.SelectedObject = hangarButton
+		end
+		return
+	end
+	hangarTitle.Text = string.format("Hangar: you have %d coins", coins)
+	for _, child in hangarList:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	for index, entry in Config.Planes do
+		local owned = table.find(logbook.Planes, entry.Key) ~= nil
+		local flying = logbook.Plane == entry.Key
+		local row = new("Frame", {
+			Name = entry.Key,
+			Size = UDim2.new(1, -8, 0, 74),
+			BackgroundColor3 = if flying then Color3.fromRGB(36, 58, 60) else Color3.fromRGB(34, 40, 54),
+			BorderSizePixel = 0,
+			LayoutOrder = index,
+			ZIndex = 21,
+		}, hangarList)
+		new("UICorner", { CornerRadius = UDim.new(0, 10) }, row)
+		new("TextLabel", {
+			Name = "Name",
+			Position = UDim2.fromOffset(10, 6),
+			Size = UDim2.new(1, -150, 0, 20),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			TextSize = 15,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = entry.Name,
+			ZIndex = 22,
+		}, row)
+		new("TextLabel", {
+			Name = "About",
+			Position = UDim2.fromOffset(10, 27),
+			Size = UDim2.new(1, -150, 0, 42),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 12,
+			TextColor3 = Color3.fromRGB(200, 208, 222),
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			Text = string.format(
+				"%s\n%d crate spaces, %d lb of animals and crates, cruise %d.",
+				entry.About,
+				entry.Spaces,
+				entry.Payload - entry.PilotWeight,
+				entry.CruiseSpeed
+			),
+			ZIndex = 22,
+		}, row)
+		local short = entry.Price - coins
+		local button = new("TextButton", {
+			Name = "Action",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -10, 0.5, 0),
+			Size = UDim2.fromOffset(124, 40),
+			BackgroundColor3 = if flying
+				then Color3.fromRGB(60, 70, 85)
+				elseif owned or short <= 0 then Color3.fromRGB(50, 140, 80)
+				else Color3.fromRGB(90, 80, 60),
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextWrapped = true,
+			AutoButtonColor = not flying,
+			Text = if flying
+				then "Flying this"
+				elseif owned then "Fly this"
+				elseif short <= 0 then string.format("Buy: %d coins", entry.Price)
+				else string.format("%d coins\n(%d more)", entry.Price, short),
+			ZIndex = 22,
+		}, row)
+		new("UICorner", { CornerRadius = UDim.new(0, 8) }, button)
+		if not flying and (owned or short <= 0) then
+			button.Activated:Connect(function()
+				hangarAction(entry.Key)
+			end)
+		end
+	end
+	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+		GuiService.SelectedObject = hangarClose
+	end
+end
+hangarButton.Activated:Connect(function()
+	showHangar(true)
+end)
+hangarClose.Activated:Connect(function()
+	showHangar(false)
+end)
+-- Test hooks: DebugHangar opens (true) or closes (false) the hangar; DebugPlane asks
+-- for a plane by key, buying it if it is not owned.
+player:GetAttributeChangedSignal("DebugHangar"):Connect(function()
+	showHangar(player:GetAttribute("DebugHangar") == true)
+end)
+player:GetAttributeChangedSignal("DebugPlane"):Connect(function()
+	if player:GetAttribute("DebugPlane") then
+		hangarAction(player:GetAttribute("DebugPlane"))
+	end
 end)
 
 -- Puts the request's animals beside a runway, or clears them when aboard. An animal
@@ -1163,6 +1412,7 @@ local function acceptRequest(index)
 	mission.request = request
 	mission.words = Requests.describe(Config, request)
 	showLogbook(false)
+	showHangar(false)
 	mission.animals = request.Animals
 	mission.waiting = table.clone(request.Animals)
 	for _, animal in request.Animals do
@@ -1240,7 +1490,8 @@ local function boardCard(index, request)
 		table.insert(animals, string.format("%s the %s", animal.Name, animal.Kind))
 		scared += if request.Moods[animal.Name] == "scared" then 1 else 0
 	end
-	line(table.concat(animals, "\n"), Enum.Font.GothamBold, 13, 48, Color3.fromRGB(255, 235, 190))
+	-- Three names fit at the usual size; a bigger group is set a little smaller.
+	line(table.concat(animals, "\n"), Enum.Font.GothamBold, if #animals > 3 then 11 else 13, 48, Color3.fromRGB(255, 235, 190))
 	local playful = #request.Animals - scared
 	local mood
 	if #request.Animals == 1 then
@@ -1298,7 +1549,7 @@ local function openBoard()
 	local rng = Random.new(seed)
 	weather = FlightModel.rollWeather(Config, rng)
 	state.weather = weather
-	requests = Requests.roll(Config, rng, state.strip, weather)
+	requests = Requests.roll(Config, rng, state.strip, weather, plane)
 	mission = idleMission()
 	player:SetAttribute("WeatherSeed", seed)
 	drawStorm()
@@ -1355,7 +1606,7 @@ local function doAction()
 		openBoard()
 	elseif state.strip == request.Pickup and mission.phase == "outbound" then
 		-- Load as much as the plane holds; anyone left over waits for the next trip.
-		local load = Requests.trips(Config, mission.waiting)[1]
+		local load = Requests.trips(Config, mission.waiting, plane)[1]
 		local left = {}
 		for _, animal in mission.waiting do
 			if not table.find(load, animal) then
@@ -1366,7 +1617,7 @@ local function doAction()
 		mission.aboard = load
 		mission.cargo = #load
 		mission.phase = "deliver"
-		state.loadBurn = Requests.loadBurn(Config, load)
+		state.loadBurn = Requests.loadBurn(Config, load, plane)
 		boardAnimals(load)
 		local text = string.format("%s %s aboard.", Requests.names(load), if #load > 1 then "are" else "is")
 		if #left > 0 then
@@ -1391,6 +1642,20 @@ end
 
 actAction.Pressed:Connect(doAction)
 player:GetAttributeChangedSignal("DebugAct"):Connect(doAction)
+-- Puts the pilot in the plane the logbook says they fly. With the board open the
+-- requests are dealt again, since what dispatch offers depends on the plane.
+applyPlane = function()
+	local to = Requests.planeNamed(Config, logbook.Plane)
+	if not to or to == plane then
+		return
+	end
+	buildPlane(to)
+	if mission and mission.phase == "board" then
+		openBoard()
+	end
+end
+applyPlane()
+
 -- Test hook: setting DebugPick to a card's number accepts that request.
 player:GetAttributeChangedSignal("DebugPick"):Connect(function()
 	acceptRequest(player:GetAttribute("DebugPick"))
@@ -1600,7 +1865,7 @@ local function updateHud(input)
 		local distance = FlightModel.flatDistance(target.Center, state.pos)
 		-- Time to the target at cruise speed, allowing for the wind along that line.
 		local windAlong = if distance > 1 then weather.wind:Dot(Vector3.new(toTarget.X, 0, toTarget.Z).Unit) else 0
-		eta = distance / math.max(20, Config.CruiseSpeed + windAlong)
+		eta = distance / math.max(20, flightCfg.CruiseSpeed + windAlong)
 		targetText.Text = string.format("%s: %d studs, about %d s", target.Town:upper(), distance, eta)
 	else
 		targetText.Text = ""
@@ -1696,7 +1961,7 @@ local function updateHud(input)
 	mapPlane.Position = mapPoint(state.pos)
 	mapPlane.Rotation = -math.deg(state.yaw)
 	rangeRing.Position = mapPoint(state.pos)
-	local rangePixels = endurance * Config.CruiseSpeed * 2 * mapScale
+	local rangePixels = endurance * flightCfg.CruiseSpeed * 2 * mapScale
 	rangeRing.Size = UDim2.fromOffset(rangePixels, rangePixels)
 
 	boostButton.Visible = state.mode == "flying"
@@ -1762,7 +2027,7 @@ end
 RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	dt = math.min(dt, 0.1)
 	local input = readInput()
-	FlightModel.step(state, input, dt, Config)
+	FlightModel.step(state, input, dt, flightCfg)
 	updateMoods(dt, input)
 
 	if mission.started and not mission.done and state.mode ~= "parked" then
@@ -1817,6 +2082,8 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 		player:SetAttribute("LogAnimals", logbook.Animals)
 		player:SetAttribute("LogSaved", logbookSaved)
 		player:SetAttribute("LogNews", freshCount)
+		player:SetAttribute("Plane", plane.Key)
+		player:SetAttribute("Planes", table.concat(logbook.Planes, ","))
 		player:SetAttribute("Sick", mission.sickCount)
 		player:SetAttribute("Handling", mission.handling)
 		player:SetAttribute("Waiting", #mission.waiting)

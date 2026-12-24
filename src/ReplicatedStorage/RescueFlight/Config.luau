@@ -59,17 +59,27 @@ local Config = {
 	ParFactor = 2,
 	ExtraTripPay = 40,
 	Reasons = {
-		{ Key = "overcrowded", Label = "SHELTER IS FULL", Color = Color3.fromRGB(60, 120, 180), MinAnimals = 2, MaxAnimals = 3, Base = 100, BonusMax = 80, BonusRate = 1, MaxTrips = 2, ScaredChance = 0.5 },
-		{ Key = "disaster", Label = "FLOOD EVACUATION", Color = Color3.fromRGB(200, 95, 50), MinAnimals = 3, MaxAnimals = 3, Base = 140, BonusMax = 80, BonusRate = 1, StormBurn = 3.2, MaxTrips = 2, ScaredChance = 0.8 },
+		{ Key = "overcrowded", Label = "SHELTER IS FULL", Color = Color3.fromRGB(60, 120, 180), MinAnimals = 2, MaxAnimals = 3, BigAnimals = 4, Base = 100, BonusMax = 80, BonusRate = 1, MaxTrips = 2, ScaredChance = 0.5 },
+		{ Key = "disaster", Label = "FLOOD EVACUATION", Color = Color3.fromRGB(200, 95, 50), MinAnimals = 3, MaxAnimals = 3, BigAnimals = 4, Base = 140, BonusMax = 80, BonusRate = 1, StormBurn = 3.2, MaxTrips = 2, ScaredChance = 0.8 },
 		{ Key = "medical", Label = "NEEDS A VET", Color = Color3.fromRGB(185, 65, 110), MinAnimals = 1, MaxAnimals = 1, Base = 80, BonusMax = 160, BonusRate = 2, MaxTrips = 1, ScaredChance = 0.6 },
 		{ Key = "adoption", Label = "ADOPTION", Color = Color3.fromRGB(70, 150, 85), MinAnimals = 1, MaxAnimals = 2, Base = 110, BonusMax = 30, BonusRate = 1, MaxTrips = 1, ScaredChance = 0.3 },
 	},
 
-	-- The plane: a four-seater with the back seats out. Spaces is how many medium dog
-	-- crates fit. Payload is what it lifts with full tanks, pilot included; with real
-	-- weights two crates never reach it, so what weight costs is range: each pound of
-	-- animal and crate aboard makes the fuel go BurnPerPound faster.
-	Plane = { Spaces = 2, Payload = 600, PilotWeight = 180, BurnPerPound = 0.0012 },
+	-- The planes, cheapest first; every pilot starts with the first. Spaces is how many
+	-- medium dog crates fit with the back seats out. Payload is what it lifts with full
+	-- tanks, pilot included. Each pound of animal and crate aboard makes the fuel go
+	-- BurnPerPound faster. The figures follow real aircraft of each class; the names
+	-- are made up.
+	--   four: a four-seat single. Two crates never reach its weight limit, so what
+	--     weight costs is range.
+	--   six: a six-seat single with a wide cargo door. BigRequests lets dispatch offer
+	--     it larger groups (a reason's BigAnimals), each animal beyond the usual most
+	--     paying ExtraAnimalPay.
+	Planes = {
+		{ Key = "four", Name = "Kestrel", About = "Four-seat single, back seats out.", Price = 0, Spaces = 2, Payload = 600, PilotWeight = 180, BurnPerPound = 0.0012, CruiseSpeed = 80, BoostSpeed = 125 },
+		{ Key = "six", Name = "Heron Six", About = "Six-seat single with a wide cargo door.", Price = 600, Spaces = 4, Payload = 950, PilotWeight = 180, BurnPerPound = 0.0008, CruiseSpeed = 88, BoostSpeed = 135, BigRequests = true },
+	},
+	ExtraAnimalPay = 20,
 
 	-- Temperament. A scared animal settles over SettleSeconds of clear air, gently flown;
 	-- a storm unsettles any animal by StormUnsettle a second, and a rough landing by

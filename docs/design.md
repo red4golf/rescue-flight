@@ -120,9 +120,10 @@ A grey-box prototype, single player, saved in the Studio place file with the scr
 - Saving. A server script keeps each pilot's logbook and coins in a data store keyed by user ID. It checks every flight the client reports against what the game could produce, and refuses reports that come too close together. Flying itself still runs on the player's own device. Saving only works once the place is published; until then the logbook lasts for the session and says so.
 - Later news. After the pilot's next flight, or the next time they come back, the logbook entry for an earlier flight gains a line about each animal: adopted, on the mend, safe until the water goes down. The Logbook button on the board says when there is news. The lines are a small fixed set chosen by reason, and do not yet depend on how the animal took to the flight.
 - A map built from terrain: sea, an island under each strip with mown ground around the runway, low islets between the strips, and tall islands on the horizon outside the flying area. Nothing inside the flying area is taller than the lowest flying height, because the plane does not collide with anything. Drifting clouds overhead, and the storm drawn as dark cloud over a faint column of rain. `studio/build_terrain.luau` rebuilds it.
-- Unit tests for the flight rules, the request rules, the logbook, later news, and saving and loading.
+- A second plane and a hangar. The Heron Six, a six-seat single, costs 600 coins: four crate spaces against the Kestrel's two, 770 lb of animals against 420, a little faster, and less bothered by weight. Dispatch sends it groups of four for a full shelter or a flood, each extra animal paying 20 more. The hangar opens from the request board to buy a plane or switch between the ones owned; the server checks the purchase and saves it with the logbook. The figures follow real aircraft of each class and the names are made up.
+- Unit tests for the flight rules, the request rules, the planes, the logbook, later news, and saving and loading.
 
-Not built: who is waiting at the hand-over, trading fuel for load, anything to spend coins on, co-op, and icing. Sounds are placeholders.
+Not built: who is waiting at the hand-over, trading fuel for load, the twin and the larger planes, co-op, and icing. Sounds are placeholders.
 
 ## Build order from here
 
@@ -130,7 +131,7 @@ Not built: who is waiting at the hand-over, trading fuel for load, anything to s
 2. **Capacity and temperament.** Built. Fuel is always full, so there is no choice yet between fuel and load.
 3. **Logbook, and saving.** Built. Saving is untested against a real data store: that needs the place published.
 4. **Later outcomes.** Built as a first version: fixed lines by reason.
-5. **A second plane, bought with coins.**
+5. **A second plane, bought with coins.** Built: the six-seat single. Next in this line is the six-seat twin, faster and longer-ranged, and with it the choice between fuel and load.
 6. **Co-op.**
 
 ## Version 1 scope
