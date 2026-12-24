@@ -1,4 +1,5 @@
--- Requests from dispatch: which animals need to go where, why, and what it pays.
+-- Requests from dispatch: which animals need to go where, why, what the plane can
+-- carry at once, how the animals take to the flight, and what it all pays.
 -- Pure rules: no instances, no input reading, no rendering.
 
 local Requests = {}
@@ -54,10 +55,56 @@ function Requests.crossesStorm(weather, a, b)
 	return false
 end
 
+-- The crate spaces and the weight, crates included, that a group of animals takes up.
+function Requests.loadOf(animals)
+	local spaces, weight = 0, 0
+	for _, animal in animals do
+		spaces += animal.Space
+		weight += animal.Weight
+	end
+	return spaces, weight
+end
+
+-- Splits animals into the loads the plane can carry, biggest animals first. Each load
+-- fits the plane's crate spaces and what it can lift once the pilot is aboard.
+function Requests.trips(cfg, animals)
+	local plane = cfg.Plane
+	local liftable = plane.Payload - plane.PilotWeight
+	local bySize = table.clone(animals)
+	table.sort(bySize, function(a, b)
+		if a.Space ~= b.Space then
+			return a.Space > b.Space
+		end
+		return a.Weight > b.Weight
+	end)
+	local loads = {}
+	for _, animal in bySize do
+		local placed = false
+		for _, load in loads do
+			local spaces, weight = Requests.loadOf(load)
+			if spaces + animal.Space <= plane.Spaces and weight + animal.Weight <= liftable then
+				table.insert(load, animal)
+				placed = true
+				break
+			end
+		end
+		if not placed then
+			table.insert(loads, { animal })
+		end
+	end
+	return loads
+end
+
+-- How much faster the plane burns fuel with these animals aboard: weight costs range.
+function Requests.loadBurn(cfg, animals)
+	local _, weight = Requests.loadOf(animals)
+	return 1 + weight * cfg.Plane.BurnPerPound
+end
+
 -- Offers cfg.RequestCount requests to a pilot parked at the strip named `fromName`.
 -- Each picks up at another strip and drops off somewhere other than its pickup. No
--- two share a route, a reason or an animal. `weather` (optional) marks the requests
--- whose direct route runs through the storm.
+-- two share a route, a reason or an animal, and none needs more trips than its reason
+-- allows. `weather` (optional) marks the requests whose direct route runs through the storm.
 function Requests.roll(cfg, rng, fromName, weather)
 	local from = stripNamed(cfg, fromName)
 	local routes = {}
@@ -84,24 +131,112 @@ function Requests.roll(cfg, rng, fromName, weather)
 	local requests = {}
 	for index = 1, math.min(cfg.RequestCount, #routes, #reasons) do
 		local route, reason = routes[index], reasons[index]
+		local wanted = rng:NextInteger(reason.MinAnimals, reason.MaxAnimals)
 		local animals = {}
-		for _ = 1, math.min(rng:NextInteger(reason.MinAnimals, reason.MaxAnimals), #pool) do
-			table.insert(animals, table.remove(pool))
+		for at = #pool, 1, -1 do
+			if #animals >= wanted then
+				break
+			end
+			-- An animal that would mean one trip too many stays in the pool for another request.
+			table.insert(animals, pool[at])
+			if #Requests.trips(cfg, animals) > reason.MaxTrips then
+				table.remove(animals)
+			else
+				table.remove(pool, at)
+			end
 		end
+		local moods, scared = {}, 0
+		for _, animal in animals do
+			local isScared = rng:NextNumber() < reason.ScaredChance
+			moods[animal.Name] = if isScared then "scared" else "playful"
+			scared += if isScared then 1 else 0
+		end
+		local loads = Requests.trips(cfg, animals)
+		local spaces, weight = Requests.loadOf(animals)
 		local out = flatDistance(from.Center, route.pickup.Center)
-		local back = flatDistance(route.pickup.Center, route.dropoff.Center)
+		local leg = flatDistance(route.pickup.Center, route.dropoff.Center)
+		-- Every trip after the first flies the leg back empty and then loaded again.
+		local distance = out + leg * (2 * #loads - 1)
 		table.insert(requests, {
 			Reason = reason,
 			Pickup = route.pickup.Name,
 			Dropoff = route.dropoff.Name,
 			Animals = animals,
-			Distance = out + back,
-			Par = (out + back) / cfg.CruiseSpeed * cfg.ParFactor,
+			Moods = moods,
+			Trips = #loads,
+			Spaces = spaces,
+			Weight = weight,
+			Pay = reason.Base + (#loads - 1) * cfg.ExtraTripPay,
+			Distance = distance,
+			Par = distance / cfg.CruiseSpeed * cfg.ParFactor,
 			Stormy = weather ~= nil
 				and (Requests.crossesStorm(weather, from.Center, route.pickup.Center) or Requests.crossesStorm(weather, route.pickup.Center, route.dropoff.Center)),
 		})
 	end
 	return requests
+end
+
+-- How settled an animal is, from 0 (shaking) to 1 (relaxed). A scared one starts at 0
+-- and a playful one at 1. Clear air, gently flown, settles them; a storm or rough
+-- handling unsettles them.
+function Requests.startCalm(mood)
+	return if mood == "scared" then 0 else 1
+end
+
+-- How hard the plane is being handled right now, from 0 (gentle) to 1 (thrown about).
+-- `steer` is how far the controls are held over, 0 to 1.
+function Requests.handling(cfg, steer, boosting)
+	local t = cfg.Temperament
+	local rough = math.clamp((steer - t.GentleSteer) / (1 - t.GentleSteer), 0, 1)
+	return if boosting then math.max(rough, t.BoostRough) else rough
+end
+
+-- `rough` (optional) is the handling, averaged over a moment.
+function Requests.settle(cfg, calm, dt, inStorm, rough)
+	local t = cfg.Temperament
+	rough = rough or 0
+	local change = 0
+	if rough > t.RoughAbove then
+		change = -t.RoughUnsettle * (rough - t.RoughAbove) / (1 - t.RoughAbove) * dt
+	elseif not inStorm then
+		change = dt / t.SettleSeconds * (1 - rough / t.RoughAbove)
+	end
+	if inStorm then
+		change -= t.StormUnsettle * dt
+	end
+	return math.clamp(calm + change, 0, 1)
+end
+
+-- A treat from the pilot.
+function Requests.treat(cfg, calm)
+	return math.clamp(calm + cfg.Temperament.TreatCalm, 0, 1)
+end
+
+-- The chance, per second in the air, that an animal is sick. A very nervous one may
+-- be at any time; in a storm or under rough handling any unsettled one may be.
+function Requests.sickChance(cfg, calm, inStorm, rough)
+	local t = cfg.Temperament
+	local chance = if calm < t.SickBelow then t.SickNervous else 0
+	if inStorm or (rough or 0) > t.RoughAbove then
+		chance += t.SickBumpy * (1 - calm)
+	end
+	return chance
+end
+
+function Requests.jolt(cfg, calm)
+	return math.clamp(calm - cfg.Temperament.RoughLanding, 0, 1)
+end
+
+-- How an animal comes out of the plane, in words, and whether it arrived relaxed.
+function Requests.arrival(mood, calm)
+	if calm >= 1 then
+		return if mood == "scared" then "arrived relaxed" else "bounded out happy", true
+	elseif mood ~= "scared" then
+		return "came out a little shaken", false
+	elseif calm >= 0.5 then
+		return "settled down on the way", false
+	end
+	return "is still nervous", false
 end
 
 -- The bonus for a quick flight: it shrinks to nothing as time in the air reaches par.
@@ -110,11 +245,16 @@ function Requests.timeBonus(request, elapsed)
 	return math.clamp(math.floor((request.Par - elapsed) * reason.BonusRate), 0, reason.BonusMax)
 end
 
--- Returns the payout for a finished request, then the bonus and penalty inside it.
-function Requests.payout(cfg, request, elapsed, roughLandings)
+-- Returns the payout for a finished request, then the time bonus, the rough-landing
+-- penalty, the care bonus and the cleaning cost inside it. `relaxed` is how many
+-- animals arrived relaxed and `sick` how many were sick on the way.
+function Requests.payout(cfg, request, elapsed, roughLandings, relaxed, sick)
 	local bonus = Requests.timeBonus(request, elapsed)
 	local penalty = roughLandings * cfg.RoughLandingPenalty
-	return math.max(0, request.Reason.Base + bonus - penalty), bonus, penalty
+	local care = (relaxed or 0) * cfg.Temperament.CareBonus
+	local cleanup = (sick or 0) * cfg.Temperament.CleanupPenalty
+	local base = request.Pay or request.Reason.Base
+	return math.max(0, base + bonus + care - penalty - cleanup), bonus, penalty, care, cleanup
 end
 
 -- The words on a request: who is asking, why, and what is said at the hand-over.

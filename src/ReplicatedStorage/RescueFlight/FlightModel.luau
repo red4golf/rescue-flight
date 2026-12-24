@@ -246,7 +246,8 @@ local function stepFlying(s, input, dt, cfg)
 	local y = math.clamp(s.pos.Y + s.climb * dt, cfg.MinAlt, cfg.MaxAlt)
 	s.pos = Vector3.new(p.X, y, p.Z)
 
-	local burn = if s.boosting then cfg.BoostBurn else 1
+	-- s.loadBurn (optional, set by the mission) is how much faster a loaded plane burns.
+	local burn = (if s.boosting then cfg.BoostBurn else 1) * (s.loadBurn or 1)
 	if s.inStorm then
 		-- A request can make the storm fiercer than usual (weather.burnFactor).
 		burn *= s.weather.burnFactor or storm.BurnFactor

@@ -243,6 +243,11 @@ binding(act, "KeyboardBinding", { KeyCode = Enum.KeyCode.E })
 binding(act, "GamepadBinding", { KeyCode = Enum.KeyCode.ButtonX })
 binding(act, "TouchBinding", {})
 
+local treat = action("Treat", Enum.InputActionType.Bool)
+binding(treat, "KeyboardBinding", { KeyCode = Enum.KeyCode.T })
+binding(treat, "GamepadBinding", { KeyCode = Enum.KeyCode.ButtonY })
+binding(treat, "TouchBinding", {})
+
 inputs.Parent = ReplicatedStorage
 
 -- No walking character in this prototype, and the whole map must be loaded.

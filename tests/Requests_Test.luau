@@ -33,11 +33,14 @@ return function(t)
 					routes[route] = true
 					expect.falsy(reasons[request.Reason.Key])
 					reasons[request.Reason.Key] = true
-					expect.truthy(#request.Animals >= request.Reason.MinAnimals)
+					expect.truthy(#request.Animals >= 1)
 					expect.truthy(#request.Animals <= request.Reason.MaxAnimals)
+					expect.truthy(request.Trips <= request.Reason.MaxTrips)
+					expect.equal(request.Trips, #Requests.trips(cfg, request.Animals))
 					for _, animal in request.Animals do
 						expect.falsy(animals[animal.Name])
 						animals[animal.Name] = true
+						expect.truthy(request.Moods[animal.Name] == "scared" or request.Moods[animal.Name] == "playful")
 					end
 					expect.truthy(request.Par > 0)
 				end
@@ -128,6 +131,148 @@ return function(t)
 		expect.equal(Requests.names({ a[1] }), a[1].Name)
 		expect.equal(Requests.names({ a[1], a[2] }), a[1].Name .. " and " .. a[2].Name)
 		expect.equal(Requests.names({ a[1], a[2], a[3] }), string.format("%s, %s and %s", a[1].Name, a[2].Name, a[3].Name))
+	end)
+
+	local function animal(name)
+		for _, a in cfg.Animals do
+			if a.Name == name then
+				return a
+			end
+		end
+		return nil
+	end
+
+	-- Every load fits the plane, and between them the loads carry every animal once.
+	t.test("splits animals into loads the plane can carry", function()
+		local liftable = cfg.Plane.Payload - cfg.Plane.PilotWeight
+		local loads = Requests.trips(cfg, cfg.Animals)
+		local seen, count = {}, 0
+		for _, load in loads do
+			local spaces, weight = Requests.loadOf(load)
+			expect.truthy(spaces <= cfg.Plane.Spaces)
+			expect.truthy(weight <= liftable)
+			for _, a in load do
+				expect.falsy(seen[a.Name])
+				seen[a.Name] = true
+				count += 1
+			end
+		end
+		expect.equal(count, #cfg.Animals)
+	end)
+
+	-- Two small animals share a trip; two large dogs cannot.
+	t.test("small animals share a trip and large dogs do not", function()
+		expect.equal(#Requests.trips(cfg, { animal("Pepper"), animal("Juniper") }), 1)
+		expect.equal(#Requests.trips(cfg, { animal("Moose"), animal("Scout") }), 2)
+		expect.equal(#Requests.trips(cfg, { animal("Moose"), animal("Pepper") }), 2)
+		expect.equal(#Requests.trips(cfg, {}), 0)
+	end)
+
+	-- A second trip flies the leg three times and is paid for.
+	t.test("a second trip adds distance and pay", function()
+		local found = false
+		for seed = 1, 60 do
+			for _, request in Requests.roll(cfg, Random.new(seed), "Home") do
+				local leg = FM.flatDistance(Requests.stripNamed(cfg, request.Pickup).Center, Requests.stripNamed(cfg, request.Dropoff).Center)
+				local out = FM.flatDistance(cfg.Strips[1].Center, Requests.stripNamed(cfg, request.Pickup).Center)
+				expect.near(request.Distance, out + leg * (2 * request.Trips - 1), 0.01)
+				expect.equal(request.Pay, request.Reason.Base + (request.Trips - 1) * cfg.ExtraTripPay)
+				found = found or request.Trips == 2
+			end
+		end
+		expect.truthy(found)
+	end)
+
+	-- Weight costs range: a loaded plane burns faster, an empty one does not.
+	t.test("a heavier load burns fuel faster", function()
+		expect.equal(Requests.loadBurn(cfg, {}), 1)
+		expect.truthy(Requests.loadBurn(cfg, { animal("Moose") }) > Requests.loadBurn(cfg, { animal("Juniper") }))
+		local s = FM.new(cfg)
+		s.mode = "flying"
+		s.strip = nil
+		s.pos = Vector3.new(0, 100, -1000)
+		s.speed = cfg.CruiseSpeed
+		s.loadBurn = 1.5
+		for _ = 1, 30 do
+			FM.step(s, { steer = Vector2.zero, boost = false }, 1 / 30, cfg)
+		end
+		expect.near(cfg.FuelCapacity - s.fuel, 1.5, 0.01)
+	end)
+
+	-- A scared animal settles in clear air, a storm undoes it, and it never leaves 0 to 1.
+	t.test("animals settle in clear air and are unsettled by a storm", function()
+		local calm = Requests.startCalm("scared")
+		expect.equal(calm, 0)
+		expect.equal(Requests.startCalm("playful"), 1)
+		calm = Requests.settle(cfg, calm, cfg.Temperament.SettleSeconds / 2, false)
+		expect.near(calm, 0.5, 1e-6)
+		expect.equal(Requests.settle(cfg, calm, 1000, false), 1)
+		expect.truthy(Requests.settle(cfg, 1, 5, true) < 1)
+		expect.equal(Requests.settle(cfg, 0.1, 1000, true), 0)
+		expect.near(Requests.jolt(cfg, 1), 1 - cfg.Temperament.RoughLanding, 1e-6)
+		expect.equal(Requests.jolt(cfg, 0), 0)
+	end)
+
+	-- Gentle flying settles an animal; holding the controls hard over unsettles it.
+	t.test("smooth flying settles animals and rough handling unsettles them", function()
+		local tm = cfg.Temperament
+		expect.equal(Requests.handling(cfg, 0, false), 0)
+		expect.equal(Requests.handling(cfg, tm.GentleSteer, false), 0)
+		expect.equal(Requests.handling(cfg, 1, false), 1)
+		expect.equal(Requests.handling(cfg, 0, true), tm.BoostRough)
+		local gentle = Requests.settle(cfg, 0.5, 1, false, 0)
+		local busy = Requests.settle(cfg, 0.5, 1, false, tm.RoughAbove / 2)
+		local rough = Requests.settle(cfg, 0.5, 1, false, 1)
+		expect.truthy(gentle > busy)
+		expect.truthy(busy > 0.5)
+		expect.near(rough, 0.5 - tm.RoughUnsettle, 1e-6)
+		-- Rough handling in a storm is worse than either alone.
+		expect.truthy(Requests.settle(cfg, 0.5, 1, true, 1) < rough)
+		expect.truthy(Requests.settle(cfg, 0.5, 1, true, 1) < Requests.settle(cfg, 0.5, 1, true, 0))
+	end)
+
+	-- A treat calms an animal, but never past relaxed.
+	t.test("a treat calms an animal", function()
+		expect.near(Requests.treat(cfg, 0), cfg.Temperament.TreatCalm, 1e-6)
+		expect.equal(Requests.treat(cfg, 0.9), 1)
+	end)
+
+	-- A relaxed animal is never sick; a very nervous one may be; bumps make it likelier.
+	t.test("only unsettled animals can be sick, and bumps make it likelier", function()
+		local tm = cfg.Temperament
+		expect.equal(Requests.sickChance(cfg, 1, true, 1), 0)
+		expect.equal(Requests.sickChance(cfg, 0.6, false, 0), 0)
+		expect.near(Requests.sickChance(cfg, 0, false, 0), tm.SickNervous, 1e-6)
+		expect.truthy(Requests.sickChance(cfg, 0.6, true, 0) > 0)
+		expect.truthy(Requests.sickChance(cfg, 0.6, false, 1) > 0)
+		expect.truthy(Requests.sickChance(cfg, 0, true, 0) > Requests.sickChance(cfg, 0.6, true, 0))
+	end)
+
+	-- Cleaning up after a sick animal comes off the payout.
+	t.test("a sick animal costs a cleaning fee", function()
+		local request = { Reason = reason("overcrowded"), Par = 180, Pay = 100 }
+		local payout, _, _, _, cleanup = Requests.payout(cfg, request, 180, 0, 0, 2)
+		expect.equal(cleanup, 2 * cfg.Temperament.CleanupPenalty)
+		expect.equal(payout, 100 - cleanup)
+	end)
+
+	-- Only an animal that is fully settled counts as arriving relaxed.
+	t.test("describes how an animal arrives", function()
+		expect.truthy(select(2, Requests.arrival("scared", 1)))
+		expect.truthy(select(2, Requests.arrival("playful", 1)))
+		expect.falsy(select(2, Requests.arrival("scared", 0.7)))
+		expect.falsy(select(2, Requests.arrival("playful", 0.7)))
+		expect.equal((Requests.arrival("scared", 0.2)), "is still nervous")
+		expect.equal((Requests.arrival("scared", 0.7)), "settled down on the way")
+	end)
+
+	-- Each relaxed arrival adds the care bonus to the payout.
+	t.test("relaxed arrivals add a care bonus", function()
+		local request = { Reason = reason("overcrowded"), Par = 180, Pay = 140 }
+		local payout, bonus, penalty, care = Requests.payout(cfg, request, 180, 0, 2)
+		expect.equal(care, 2 * cfg.Temperament.CareBonus)
+		expect.equal(payout, 140 + care)
+		expect.equal(bonus + penalty, 0)
 	end)
 
 	-- A request can make the storm fiercer than the map's usual one.

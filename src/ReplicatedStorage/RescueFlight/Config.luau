@@ -53,13 +53,51 @@ local Config = {
 	-- how many animals travel and what it pays: Base coins, plus a bonus of BonusRate
 	-- coins for each second under par, up to BonusMax. Par is the route's cruise time
 	-- times ParFactor. StormBurn, where set, replaces Storm.BurnFactor for that flight.
+	-- MaxTrips is how many loads the request may need; each trip after the first adds
+	-- ExtraTripPay. ScaredChance is how likely each animal is to start out scared.
 	RequestCount = 3,
 	ParFactor = 2,
+	ExtraTripPay = 40,
 	Reasons = {
-		{ Key = "overcrowded", Label = "SHELTER IS FULL", Color = Color3.fromRGB(60, 120, 180), MinAnimals = 2, MaxAnimals = 3, Base = 100, BonusMax = 80, BonusRate = 1 },
-		{ Key = "disaster", Label = "FLOOD EVACUATION", Color = Color3.fromRGB(200, 95, 50), MinAnimals = 3, MaxAnimals = 3, Base = 140, BonusMax = 80, BonusRate = 1, StormBurn = 3.2 },
-		{ Key = "medical", Label = "NEEDS A VET", Color = Color3.fromRGB(185, 65, 110), MinAnimals = 1, MaxAnimals = 1, Base = 80, BonusMax = 160, BonusRate = 2 },
-		{ Key = "adoption", Label = "ADOPTION", Color = Color3.fromRGB(70, 150, 85), MinAnimals = 1, MaxAnimals = 2, Base = 110, BonusMax = 30, BonusRate = 1 },
+		{ Key = "overcrowded", Label = "SHELTER IS FULL", Color = Color3.fromRGB(60, 120, 180), MinAnimals = 2, MaxAnimals = 3, Base = 100, BonusMax = 80, BonusRate = 1, MaxTrips = 2, ScaredChance = 0.5 },
+		{ Key = "disaster", Label = "FLOOD EVACUATION", Color = Color3.fromRGB(200, 95, 50), MinAnimals = 3, MaxAnimals = 3, Base = 140, BonusMax = 80, BonusRate = 1, StormBurn = 3.2, MaxTrips = 2, ScaredChance = 0.8 },
+		{ Key = "medical", Label = "NEEDS A VET", Color = Color3.fromRGB(185, 65, 110), MinAnimals = 1, MaxAnimals = 1, Base = 80, BonusMax = 160, BonusRate = 2, MaxTrips = 1, ScaredChance = 0.6 },
+		{ Key = "adoption", Label = "ADOPTION", Color = Color3.fromRGB(70, 150, 85), MinAnimals = 1, MaxAnimals = 2, Base = 110, BonusMax = 30, BonusRate = 1, MaxTrips = 1, ScaredChance = 0.3 },
+	},
+
+	-- The plane: a four-seater with the back seats out. Spaces is how many medium dog
+	-- crates fit. Payload is what it lifts with full tanks, pilot included; with real
+	-- weights two crates never reach it, so what weight costs is range: each pound of
+	-- animal and crate aboard makes the fuel go BurnPerPound faster.
+	Plane = { Spaces = 2, Payload = 600, PilotWeight = 180, BurnPerPound = 0.0012 },
+
+	-- Temperament. A scared animal settles over SettleSeconds of clear air, gently flown;
+	-- a storm unsettles any animal by StormUnsettle a second, and a rough landing by
+	-- RoughLanding. Each one that arrives relaxed adds CareBonus coins.
+	-- Handling runs from 0 (gentle) to 1 (thrown about): steering held past GentleSteer
+	-- starts to count, boosting counts as at least BoostRough, and the client averages it
+	-- over HandlingSeconds so a quick correction is not punished. Settling slows as
+	-- handling rises to RoughAbove; past that the animals lose up to RoughUnsettle a second.
+	-- Treats: the pilot carries Treats of them on each request; one lifts an animal by TreatCalm.
+	-- Sickness: an animal below SickBelow may be sick at any time in the air (SickNervous a
+	-- second); in a storm or under rough handling any unsettled animal may be (up to
+	-- SickBumpy a second, less the calmer it is). Each one costs CleanupPenalty coins.
+	Temperament = {
+		SettleSeconds = 25,
+		StormUnsettle = 0.04,
+		RoughLanding = 0.3,
+		CareBonus = 10,
+		GentleSteer = 0.3,
+		BoostRough = 0.25,
+		HandlingSeconds = 1.5,
+		RoughAbove = 0.5,
+		RoughUnsettle = 0.08,
+		Treats = 3,
+		TreatCalm = 0.35,
+		SickBelow = 0.25,
+		SickNervous = 0.015,
+		SickBumpy = 0.06,
+		CleanupPenalty = 15,
 	},
 
 	-- Payout
@@ -73,17 +111,18 @@ local Config = {
 	ReunionSeconds = 4, -- the animals are shown at the strip this long before the result panel
 	AnimalModelScale = 1.6, -- larger than life, to read from the cockpit camera
 	AnimalSmallScreenScale = 1.4, -- and this much larger again on a phone-sized screen
+	-- Space is in medium dog crates; Weight is in pounds with the crate.
 	Animals = {
-		{ Name = "Biscuit", Kind = "beagle" },
-		{ Name = "Pepper", Kind = "tabby cat" },
-		{ Name = "Clover", Kind = "rabbit" },
-		{ Name = "Moose", Kind = "labrador" },
-		{ Name = "Juniper", Kind = "kitten" },
-		{ Name = "Scout", Kind = "collie" },
-		{ Name = "Olive", Kind = "terrier" },
-		{ Name = "Smokey", Kind = "grey cat" },
-		{ Name = "Hazel", Kind = "spaniel" },
-		{ Name = "Tucker", Kind = "puppy" },
+		{ Name = "Biscuit", Kind = "beagle", Space = 1, Weight = 50 },
+		{ Name = "Pepper", Kind = "tabby cat", Space = 0.5, Weight = 25 },
+		{ Name = "Clover", Kind = "rabbit", Space = 0.5, Weight = 15 },
+		{ Name = "Moose", Kind = "labrador", Space = 2, Weight = 110 },
+		{ Name = "Juniper", Kind = "kitten", Space = 0.5, Weight = 12 },
+		{ Name = "Scout", Kind = "collie", Space = 2, Weight = 100 },
+		{ Name = "Olive", Kind = "terrier", Space = 1, Weight = 40 },
+		{ Name = "Smokey", Kind = "grey cat", Space = 0.5, Weight = 25 },
+		{ Name = "Hazel", Kind = "spaniel", Space = 1, Weight = 55 },
+		{ Name = "Tucker", Kind = "puppy", Space = 0.5, Weight = 22 },
 	},
 
 	-- Sound. Placeholder Creator Store audio; an empty id leaves that sound out.

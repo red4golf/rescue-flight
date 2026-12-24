@@ -18,6 +18,7 @@ local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("FlightCon
 local steerAction = context:WaitForChild("Steer")
 local boostAction = context:WaitForChild("Boost")
 local actAction = context:WaitForChild("Act")
+local treatAction = context:WaitForChild("Treat")
 
 local STICK_RADIUS = 70 -- pixels of drag for full deflection
 
@@ -257,6 +258,10 @@ end
 
 local boostButton = button("BoostButton", "BOOST", UDim2.new(1, -90, 1, -90), UDim2.fromOffset(120, 120), Color3.fromRGB(200, 110, 40))
 boostButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+local treatButton = button("TreatButton", "TREAT", UDim2.new(1, -90, 1, -215), UDim2.fromOffset(96, 96), Color3.fromRGB(150, 100, 170))
+treatButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+treatButton.TextSize = 16
+treatButton.Visible = false
 local actButton = button("ActButton", "Take off", UDim2.new(0.5, 0, 1, -70), UDim2.fromOffset(240, 64), Color3.fromRGB(50, 140, 80))
 
 -- Fuel bar and readouts, top centre
@@ -387,11 +392,11 @@ local mapPlane = new("TextLabel", {
 local resultPanel = new("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.42),
-	Size = UDim2.fromOffset(440, 230),
+	Size = UDim2.fromOffset(470, 270),
 	BackgroundColor3 = Color3.fromRGB(20, 25, 35),
 	BackgroundTransparency = 0.1,
 	Font = Enum.Font.GothamBold,
-	TextSize = 20,
+	TextSize = 17,
 	TextColor3 = Color3.new(1, 1, 1),
 	TextWrapped = true,
 	Visible = false,
@@ -445,6 +450,7 @@ new("UIListLayout", {
 
 boostAction:WaitForChild("TouchBinding").UIButton = boostButton
 actAction:WaitForChild("TouchBinding").UIButton = actButton
+treatAction:WaitForChild("TouchBinding").UIButton = treatButton
 
 local dragInput = nil
 local dragOrigin = Vector2.zero
@@ -521,10 +527,6 @@ local weather, state, mission
 local coins = 0
 local messageUntil = 0
 
-local function animalNames()
-	return Requests.names(mission.animals)
-end
-
 -- Puts the request's animals beside a runway, or clears them when aboard. An animal
 -- whose kind has a model in ReplicatedStorage.RescueFlight.AnimalModels is shown as
 -- itself; the rest wait in crates. They hop to and from the plane rather than popping.
@@ -552,11 +554,23 @@ local function poseAnimal(entry, position, facing, scale)
 	end
 end
 
+-- One word for how an animal is doing right now.
+local function moodWord(animal)
+	local mood = mission.request and mission.request.Moods[animal.Name]
+	local calm = mission.calm[animal.Name] or 1
+	if calm >= 1 then
+		return if mood == "scared" then "relaxed" else "playful"
+	elseif calm < 0.5 then
+		return "scared"
+	end
+	return if mood == "scared" then "settling" else "shaken"
+end
+
 local function labelAnimal(entry)
 	-- Staggered heights keep the names apart when the animals are seen end on.
 	entry.label = worldLabel(entry.spot + Vector3.new(0, 4 * animalScale() + entry.index * 7, 0), 700, Color3.fromRGB(255, 235, 190))
 	entry.label.label.TextSize = 14
-	entry.label.label.Text = string.format("%s the %s", entry.animal.Name, entry.animal.Kind)
+	entry.label.label.Text = string.format("%s the %s: %s", entry.animal.Name, entry.animal.Kind, moodWord(entry.animal))
 end
 
 local function clearAnimals()
@@ -585,6 +599,7 @@ local function hopAnimal(entry, from, to, delay, duration, hops, scaleFrom, scal
 		facing = if travel.Magnitude > 0.1 then travel.Unit else entry.facing,
 		onDone = onDone,
 	})
+	entry.moving = true
 	poseAnimal(entry, from, entry.facing, scaleFrom)
 end
 
@@ -595,6 +610,7 @@ local function updateAnimals()
 		local a = math.clamp((now - move.start) / move.duration, 0, 1)
 		if a >= 1 then
 			table.remove(animalMoves, index)
+			move.entry.moving = false
 			poseAnimal(move.entry, move.to, move.entry.facing, move.scaleTo)
 			if move.onDone then
 				move.onDone(move.entry)
@@ -612,19 +628,35 @@ local function updateAnimals()
 			poseAnimal(move.entry, move.from:Lerp(move.to, a) + Vector3.new(0, bounce, 0), move.facing, scale)
 		end
 	end
+	-- Standing still, a happy animal bounces on the spot and a frightened one shivers.
+	for _, entry in animalEntries do
+		if entry.isModel and not entry.moving then
+			local calm = mission.calm[entry.animal.Name] or 1
+			local offset = Vector3.zero
+			if calm >= 1 and entry.mood == "playful" then
+				offset = Vector3.new(0, math.abs(math.sin(now * 5 + entry.index)) * 1.5, 0)
+			elseif calm < 0.5 then
+				offset = entry.facing:Cross(Vector3.yAxis) * math.sin(now * 38 + entry.index) * 0.2
+			end
+			local feet = entry.spot + offset - Vector3.new(0, 3, 0)
+			entry.instance:PivotTo(CFrame.lookAt(feet, feet + entry.facing))
+		end
+	end
 end
 
--- With besidePlane they gather next to the parked plane, where the camera can see them;
--- otherwise they wait at the middle of the strip. `from` is "plane" to hop out of the
--- plane, "previous" to hop over from where they stood before, or nil to just appear.
-local function placeCrates(stripName, besidePlane, from)
+-- Puts `animals` beside a runway in place of any shown before. With besidePlane they
+-- gather next to the parked plane, where the camera can see them; otherwise they wait
+-- at the middle of the strip. `from` is "plane" to hop out of the plane, "previous" to
+-- hop over from where they stood before, or nil to just appear. With "plane", `arriving`
+-- (optional) names the ones that hop out; the rest are already standing there.
+local function placeCrates(stripName, besidePlane, from, animals, arriving)
 	local previous = {}
 	for _, entry in animalEntries do
-		previous[entry.index] = entry.spot
+		previous[entry.animal.Name] = entry.spot
 	end
 	clearAnimals()
 	local strip = stripName and stripsByName[stripName]
-	if not strip then
+	if not strip or not animals then
 		return
 	end
 	-- A parked plane always ends up facing its next destination, and the animals stand on
@@ -640,14 +672,14 @@ local function placeCrates(stripName, besidePlane, from)
 	local fwd = FlightModel.forward(yaw)
 	local side = FlightModel.right(yaw)
 	local planeSpot = Vector3.new(state.parkPos.X, strip.Center.Y + 5, state.parkPos.Z)
-	for index, animal in mission.animals do
+	for index, animal in animals do
 		local spot
 		if besidePlane then
 			-- Fanned out, the nearest one widest, so none hides behind another from the cockpit.
-			local fan = (#mission.animals - index) * 5.5 * animalScale()
+			local fan = (#animals - index) * 5.5 * animalScale()
 			spot = planeSpot + side * (strip.Width / 2 + 6 + fan) + fwd * (14 + index * 16)
 		else
-			local offset = side * (strip.Width / 2 + 14) + fwd * ((index - (#mission.animals + 1) / 2) * 12)
+			local offset = side * (strip.Width / 2 + 14) + fwd * ((index - (#animals + 1) / 2) * 12)
 			spot = strip.Center + offset + Vector3.new(0, 5, 0)
 		end
 		local template = animalModels and animalModels:FindFirstChild(animal.Kind)
@@ -667,15 +699,25 @@ local function placeCrates(stripName, besidePlane, from)
 			}, crateFolder)
 		end
 		-- Standing still they face the runway.
-		local entry = { instance = instance, isModel = template ~= nil, animal = animal, index = index, spot = spot, facing = -side }
+		local entry = {
+			instance = instance,
+			isModel = template ~= nil,
+			animal = animal,
+			index = index,
+			spot = spot,
+			facing = -side,
+			mood = mission.request.Moods[animal.Name],
+		}
 		table.insert(animalEntries, entry)
-		if from == "plane" then
-			hopAnimal(entry, planeSpot, spot, (index - 1) * 0.3, 0.9, 3, TINY, 1, labelAnimal)
-		elseif from == "previous" and previous[index] then
-			-- A steady pace, however far they have to come.
-			local distance = (spot - previous[index]).Magnitude
-			local duration = math.clamp(distance / 30, 0.6, 2.5)
-			hopAnimal(entry, previous[index], spot, (index - 1) * 0.15, duration, math.max(2, math.round(distance / 10)), 1, 1, labelAnimal)
+		-- A frightened animal moves slowly and hangs back; the rest keep a steady pace.
+		local nervous = (mission.calm[animal.Name] or 1) < 0.5
+		if from == "plane" and (not arriving or table.find(arriving, animal)) then
+			hopAnimal(entry, planeSpot, spot, (index - 1) * 0.3, if nervous then 1.4 else 0.9, if nervous then 2 else 3, TINY, 1, labelAnimal)
+		elseif from == "previous" and previous[animal.Name] then
+			local distance = (spot - previous[animal.Name]).Magnitude
+			local duration = math.clamp(distance / (if nervous then 18 else 30), 0.6, 4)
+			local delay = (index - 1) * 0.15 + (if nervous then 0.6 else 0)
+			hopAnimal(entry, previous[animal.Name], spot, delay, duration, math.max(2, math.round(distance / 10)), 1, 1, labelAnimal)
 		else
 			poseAnimal(entry, spot, entry.facing, 1)
 			labelAnimal(entry)
@@ -683,21 +725,29 @@ local function placeCrates(stripName, besidePlane, from)
 	end
 end
 
--- Sends the waiting animals hopping into the parked plane.
-local function boardAnimals()
-	local planeSpot = Vector3.new(state.pos.X, 5, state.pos.Z)
+-- Sends the animals in `load` hopping into the parked plane. Any others stay where they are.
+local function boardAnimals(load)
+	local staying, count, longest = {}, 0, 0
 	for _, entry in animalEntries do
-		if entry.label then
-			removeWorldLabel(entry.label)
-			entry.label = nil
+		if table.find(load, entry.animal) then
+			if entry.label then
+				removeWorldLabel(entry.label)
+				entry.label = nil
+			end
+			local nervous = (mission.calm[entry.animal.Name] or 1) < 0.5
+			local duration = if nervous then 1.4 else 0.9
+			local planeSpot = Vector3.new(state.pos.X, entry.spot.Y, state.pos.Z)
+			hopAnimal(entry, entry.spot, planeSpot, count * 0.3, duration, if nervous then 2 else 3, 1, TINY, function(done)
+				done.instance:Destroy()
+			end)
+			longest = math.max(longest, count * 0.3 + duration)
+			count += 1
+		else
+			table.insert(staying, entry)
 		end
-		planeSpot = Vector3.new(planeSpot.X, entry.spot.Y, planeSpot.Z)
-		hopAnimal(entry, entry.spot, planeSpot, (entry.index - 1) * 0.3, 0.9, 3, 1, TINY, function(done)
-			done.instance:Destroy()
-		end)
 	end
-	loadingUntil = os.clock() + (#animalEntries - 1) * 0.3 + 0.9
-	table.clear(animalEntries)
+	loadingUntil = os.clock() + longest
+	animalEntries = staying
 end
 
 -- The plane starts parked at the first strip. Until a request is accepted there is no
@@ -707,7 +757,27 @@ state = FlightModel.new(Config, weather)
 local requests = {}
 
 local function idleMission()
-	return { phase = "board", animals = {}, cargo = 0, elapsed = 0, rough = 0, started = false, done = false }
+	return {
+		phase = "board",
+		animals = {}, -- every animal on the request
+		waiting = {}, -- still at the pickup
+		delivered = {}, -- handed over at the drop-off
+		aboard = {}, -- in the plane now
+		arrivals = {}, -- a line for each animal handed over, for the result panel
+		calm = {}, -- by name, 0 (shaking) to 1 (relaxed)
+		said = {}, -- by name, how settled each was when a line about it was last shown
+		sick = {}, -- by name, true once that animal has been sick
+		sickCount = 0,
+		treats = Config.Temperament.Treats,
+		handling = 0, -- how hard the plane is being flown, averaged over a moment
+		warnedAt = 0,
+		relaxed = 0,
+		cargo = 0,
+		elapsed = 0,
+		rough = 0,
+		started = false,
+		done = false,
+	}
 end
 mission = idleMission()
 
@@ -764,7 +834,7 @@ local resultShowAt = nil
 local function finish(title, payout, detail, delay)
 	mission.done = true
 	coins += payout
-	resultPanel.Text = string.format("%s\n\n%s\nPayout: %d coins\nTime: %d s", title, detail, payout, mission.elapsed)
+	resultPanel.Text = string.format("%s\n\n%s\nPayout: %d coins. Time: %d s", title, detail, payout, mission.elapsed)
 	resultShowAt = os.clock() + (delay or 0)
 end
 
@@ -797,13 +867,19 @@ local function acceptRequest(index)
 	mission.request = request
 	mission.words = Requests.describe(Config, request)
 	mission.animals = request.Animals
+	mission.waiting = table.clone(request.Animals)
+	for _, animal in request.Animals do
+		mission.calm[animal.Name] = Requests.startCalm(request.Moods[animal.Name])
+		mission.said[animal.Name] = mission.calm[animal.Name]
+	end
+	state.loadBurn = 1
 	boardPanel.Visible = false
 	GuiService.SelectedObject = nil
 
 	faceAlongRunway(stripsByName[request.Pickup].Center)
 
-	placeCrates(request.Pickup)
-	say(string.format("%s %s waiting at %s. Take off when you are ready.", animalNames(), if #mission.animals > 1 then "are" else "is", town(request.Pickup)), 8)
+	placeCrates(request.Pickup, false, nil, mission.waiting)
+	say(string.format("%s %s waiting at %s. Take off when you are ready.", Requests.names(mission.animals), if #mission.animals > 1 then "are" else "is", town(request.Pickup)), 8)
 end
 
 local function withCommas(number)
@@ -862,12 +938,24 @@ local function boardCard(index, request)
 	tag.TextYAlignment = Enum.TextYAlignment.Center
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, tag)
 	line(string.format("%s to %s", town(request.Pickup), town(request.Dropoff)), Enum.Font.GothamBold, 15, 36, white)
-	line("From " .. words.shelter, Enum.Font.GothamMedium, 12, 16, soft)
-	local animals = {}
+	local animals, scared = {}, 0
 	for _, animal in request.Animals do
 		table.insert(animals, string.format("%s the %s", animal.Name, animal.Kind))
+		scared += if request.Moods[animal.Name] == "scared" then 1 else 0
 	end
 	line(table.concat(animals, "\n"), Enum.Font.GothamBold, 13, 48, Color3.fromRGB(255, 235, 190))
+	local playful = #request.Animals - scared
+	local mood
+	if #request.Animals == 1 then
+		mood = if scared == 1 then "Scared" else "Playful"
+	elseif scared == 0 then
+		mood = "All playful"
+	elseif playful == 0 then
+		mood = "All scared"
+	else
+		mood = string.format("%d scared, %d playful", scared, playful)
+	end
+	line(mood, Enum.Font.GothamMedium, 12, 16, Color3.fromRGB(255, 235, 190))
 	line(words.why, Enum.Font.GothamMedium, 13, 64, white)
 	local sky
 	if not request.Stormy then
@@ -878,7 +966,15 @@ local function boardCard(index, request)
 		sky = "The storm is on the direct route."
 	end
 	line(string.format("%s studs. %s", withCommas(request.Distance), sky), Enum.Font.GothamMedium, 12, 30, soft)
-	line(string.format("Pays %d, up to +%d for speed", reason.Base, reason.BonusMax), Enum.Font.GothamBold, 13, 32, Color3.fromRGB(255, 220, 80))
+	-- What the plane can carry decides how many trips the request takes.
+	line(
+		string.format("%s, %d lb", if request.Trips > 1 then request.Trips .. " trips" else "One trip", request.Weight),
+		Enum.Font.GothamBold,
+		12,
+		16,
+		if request.Trips > 1 then Color3.fromRGB(255, 200, 90) else soft
+	)
+	line(string.format("Pays %d, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 13, 32, Color3.fromRGB(255, 220, 80))
 	local accept = new("TextLabel", {
 		Name = "Accept",
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -961,15 +1057,38 @@ local function doAction()
 	if mission.done then
 		openBoard()
 	elseif state.strip == request.Pickup and mission.phase == "outbound" then
-		mission.cargo = #mission.animals
+		-- Load as much as the plane holds; anyone left over waits for the next trip.
+		local load = Requests.trips(Config, mission.waiting)[1]
+		local left = {}
+		for _, animal in mission.waiting do
+			if not table.find(load, animal) then
+				table.insert(left, animal)
+			end
+		end
+		mission.waiting = left
+		mission.aboard = load
+		mission.cargo = #load
 		mission.phase = "deliver"
-		boardAnimals()
-		say(string.format("%s %s aboard. Fly to %s.%s", animalNames(), if #mission.animals > 1 then "are" else "is", town(request.Dropoff), windNote(request.Pickup, request.Dropoff)), 6)
+		state.loadBurn = Requests.loadBurn(Config, load)
+		boardAnimals(load)
+		local text = string.format("%s %s aboard.", Requests.names(load), if #load > 1 then "are" else "is")
+		if #left > 0 then
+			text ..= string.format(" No room for %s on this trip.", Requests.names(left))
+		end
+		local extra = math.round((state.loadBurn - 1) * 100)
+		if extra >= 8 then
+			text ..= string.format(" A heavy load: fuel goes %d%% faster.", extra)
+		end
+		say(string.format("%s Fly to %s.%s", text, town(request.Dropoff), windNote(request.Pickup, request.Dropoff)), 8)
 	elseif os.clock() < loadingUntil then
 		return -- the animals are still hopping aboard
 	elseif FlightModel.takeoff(state) then
 		mission.started = true
 		armDestination()
+		-- Going back for another load: the animals left behind are waiting at the pickup.
+		if mission.phase == "outbound" and #mission.arrivals > 0 then
+			placeCrates(request.Pickup, false, nil, mission.waiting)
+		end
 	end
 end
 
@@ -979,35 +1098,150 @@ player:GetAttributeChangedSignal("DebugAct"):Connect(doAction)
 player:GetAttributeChangedSignal("DebugPick"):Connect(function()
 	acceptRequest(player:GetAttribute("DebugPick"))
 end)
+-- Test hook: setting DebugSeed while the board is open deals it again from that seed.
+player:GetAttributeChangedSignal("DebugSeed"):Connect(function()
+	if mission.phase == "board" and player:GetAttribute("DebugSeed") then
+		openBoard()
+	end
+end)
 
--- The plane has stopped at a strip. At the pickup the animals come over to be loaded;
--- at the drop-off with them aboard, the request is complete. Returns false anywhere else.
+-- The plane has stopped at a strip. At the pickup the animals come over to be loaded.
+-- At the drop-off the ones aboard are handed over: that completes the request, unless
+-- more are still waiting at the pickup. Returns false at any other strip.
 local function arrive(stripName, touchdown)
 	local request = mission.request
 	if stripName == request.Dropoff and mission.phase == "deliver" then
-		local payout, bonus, penalty = Requests.payout(Config, request, mission.elapsed, mission.rough)
-		placeCrates(stripName, true, "plane")
+		local delivered = mission.aboard
+		for _, animal in delivered do
+			table.insert(mission.delivered, animal)
+		end
+		-- The ones brought on an earlier trip are there to meet them.
+		placeCrates(stripName, true, "plane", mission.delivered, delivered)
+		for _, animal in delivered do
+			local words, relaxed = Requests.arrival(request.Moods[animal.Name], mission.calm[animal.Name])
+			table.insert(mission.arrivals, string.format("%s %s.", animal.Name, words))
+			mission.relaxed += if relaxed then 1 else 0
+		end
+		mission.aboard = {}
+		mission.cargo = 0
+		state.loadBurn = 1
+		if #mission.waiting > 0 then
+			mission.phase = "outbound"
+			say(string.format("%s %s %s here. Go back to %s for %s.", touchdown, Requests.names(delivered), if #delivered > 1 then "are" else "is", town(request.Pickup), Requests.names(mission.waiting)), 8)
+			return true
+		end
+		local payout, bonus, penalty, care, cleanup = Requests.payout(Config, request, mission.elapsed, mission.rough, mission.relaxed, mission.sickCount)
 		say(touchdown .. " " .. mission.words.done, Config.ReunionSeconds)
-		finish("Delivered to " .. town(stripName), payout, string.format("%s\nTime bonus %d, rough landings -%d.", mission.words.done, bonus, penalty), Config.ReunionSeconds)
+		local detail = string.format("%s\n%s\nTime bonus %d, care bonus %d, rough landings -%d.", mission.words.done, table.concat(mission.arrivals, " "), bonus, care, penalty)
+		if cleanup > 0 then
+			detail ..= string.format(" Cleaning the plane -%d.", cleanup)
+		end
+		finish("Delivered to " .. town(stripName), payout, detail, Config.ReunionSeconds)
 		return true
 	elseif stripName == request.Pickup and mission.phase == "outbound" then
-		placeCrates(stripName, true, "previous")
-		say(string.format("%s %s waiting: load %s.", touchdown, if #mission.animals > 1 then "The animals are" else animalNames() .. " is", if #mission.animals > 1 then "them" else "up"), 6)
+		placeCrates(stripName, true, "previous", mission.waiting)
+		local many = #mission.waiting > 1
+		say(string.format("%s %s waiting: load %s.", touchdown, if many then "The animals are" else Requests.names(mission.waiting) .. " is", if many then "them" else "up"), 6)
 		return true
 	end
 	return false
 end
 
+-- A rough arrival frightens whoever is aboard.
+local function joltAnimals()
+	for _, animal in mission.aboard do
+		mission.calm[animal.Name] = Requests.jolt(Config, mission.calm[animal.Name])
+	end
+end
+
+-- In the air, the animals aboard settle in clear air and are unsettled by a storm.
+-- Now and then a line says how one of them is doing, when nothing else is being said.
+local sickRandom = Random.new()
+local function updateMoods(dt, input)
+	if state.mode == "parked" then
+		mission.handling = 0
+		return
+	end
+	-- Smooth flying matters only while the pilot has the controls.
+	local raw = if state.mode == "flying" then Requests.handling(Config, input.steer.Magnitude, state.boosting) else 0
+	mission.handling += (raw - mission.handling) * math.min(1, dt / Config.Temperament.HandlingSeconds)
+	local rough = mission.handling
+	local upset = nil
+	for _, animal in mission.aboard do
+		local name = animal.Name
+		local calm = Requests.settle(Config, mission.calm[name], dt, state.inStorm, rough)
+		mission.calm[name] = calm
+		if calm < 1 then
+			upset = upset or name
+		end
+		if not mission.sick[name] and sickRandom:NextNumber() < Requests.sickChance(Config, calm, state.inStorm, rough) * dt then
+			mission.sick[name] = true
+			mission.sickCount += 1
+			mission.said[name] = math.min(mission.said[name], 0.5)
+			say(string.format("%s has been sick in the crate: -%d coins to clean up.", name, Config.Temperament.CleanupPenalty), 5)
+		end
+		local said = mission.said[name]
+		if os.clock() > messageUntil then
+			if calm >= 1 and said < 1 then
+				mission.said[name] = 1
+				say(name .. " has settled and is watching the clouds go by.", 4)
+			elseif calm >= 0.5 and said < 0.5 then
+				mission.said[name] = 0.5
+				say(name .. " has stopped shaking.", 4)
+			elseif state.inStorm and calm < 0.5 and said >= 0.5 then
+				mission.said[name] = 0
+				say("The storm has " .. name .. " shaking again.", 4)
+			elseif state.inStorm and calm < 1 and said >= 1 then
+				mission.said[name] = 0.5
+				say(name .. " does not like the storm.", 4)
+			end
+		end
+	end
+	if upset and rough > Config.Temperament.RoughAbove and os.clock() > messageUntil and os.clock() > mission.warnedAt + 12 then
+		mission.warnedAt = os.clock()
+		say(string.format("Easy on the controls: %s is being thrown about.", upset), 4)
+	end
+end
+
+-- Gives a treat to whichever animal aboard is most nervous.
+local function giveTreat()
+	if mission.done or #mission.aboard == 0 then
+		return
+	end
+	local neediest = nil
+	for _, animal in mission.aboard do
+		local calm = mission.calm[animal.Name]
+		if calm < 1 and (not neediest or calm < mission.calm[neediest.Name]) then
+			neediest = animal
+		end
+	end
+	if not neediest then
+		say("Everyone aboard is relaxed. Save the treats.", 3)
+	elseif mission.treats <= 0 then
+		say("The treat bag is empty.", 3)
+	else
+		mission.treats -= 1
+		local name = neediest.Name
+		mission.calm[name] = Requests.treat(Config, mission.calm[name])
+		mission.said[name] = math.max(mission.said[name], if mission.calm[name] >= 1 then 1 elseif mission.calm[name] >= 0.5 then 0.5 else 0)
+		say(string.format("%s takes a treat and %s.", name, if mission.calm[name] >= 1 then "relaxes" elseif mission.calm[name] >= 0.5 then "stops shaking" else "calms a little"), 4)
+	end
+end
+treatAction.Pressed:Connect(giveTreat)
+player:GetAttributeChangedSignal("DebugTreat"):Connect(giveTreat)
+
 local function handleEvent(event)
 	local request = mission.request
 	if event.name == "captured" then
 		-- Tell the flight model where the plane goes next, so it parks facing that way.
-		-- At the drop-off with the animals aboard there is nowhere next, and it turns round.
+		-- At the drop-off with the last of the animals there is nowhere next, and it turns round.
 		local onward = nil
 		if mission.phase == "outbound" and event.strip ~= request.Pickup then
 			onward = request.Pickup
 		elseif event.strip ~= request.Dropoff then
 			onward = request.Dropoff
+		elseif #mission.waiting > 0 then
+			onward = request.Pickup -- back for the rest
 		end
 		state.destination = if onward then stripsByName[onward].Center else nil
 		say(if event.smooth then "On the path. Landing assist has it." else "Off the path. Landing assist has it, but it will be rough.", 4)
@@ -1015,6 +1249,7 @@ local function handleEvent(event)
 		local touchdown = "Smooth landing."
 		if not event.smooth then
 			mission.rough += 1
+			joltAnimals()
 			touchdown = string.format("Rough landing: -%d coins.", Config.RoughLandingPenalty)
 		end
 		if not arrive(event.strip, touchdown) then
@@ -1029,11 +1264,13 @@ local function handleEvent(event)
 			-- It ran dry but reached the strip it was making for: that counts as arriving,
 			-- as a rough landing.
 			mission.rough += 1
-			faceAlongRunway(if mission.phase == "outbound" then stripsByName[request.Dropoff].Center else nil)
+			joltAnimals()
+			local onward = if mission.phase == "outbound" then request.Dropoff elseif #mission.waiting > 0 then request.Pickup else nil
+			faceAlongRunway(if onward then stripsByName[onward].Center else nil)
 			arrive(event.strip, string.format("Out of fuel, but you glided in: -%d coins.", Config.RoughLandingPenalty))
 		elseif mission.cargo > 0 then
-			local safe = string.format("%s %s safe at %s.", animalNames(), if #mission.animals > 1 then "are" else "is", where)
-			placeCrates(event.strip, true, "plane")
+			local safe = string.format("%s %s safe at %s.", Requests.names(mission.aboard), if #mission.aboard > 1 then "are" else "is", where)
+			placeCrates(event.strip, true, "plane", mission.aboard)
 			say(safe, Config.ReunionSeconds)
 			finish("Out of fuel: glided to " .. where, Config.FuelOutPayoutWithCargo, safe .. "\nReduced payout.", Config.ReunionSeconds)
 		else
@@ -1055,7 +1292,9 @@ local function updateHud(input)
 	local fuelFraction = state.fuel / Config.FuelCapacity
 	fuelFill.Size = UDim2.fromScale(fuelFraction, 1)
 	fuelFill.BackgroundColor3 = if fuelFraction > 0.35 then Color3.fromRGB(70, 190, 100) elseif fuelFraction > 0.15 then Color3.fromRGB(220, 170, 50) else Color3.fromRGB(210, 70, 60)
-	fuelText.Text = string.format("FUEL %d s", math.ceil(state.fuel))
+	-- Seconds of cruise left with what is aboard: a loaded plane burns faster.
+	local endurance = state.fuel / (state.loadBurn or 1)
+	fuelText.Text = string.format("FUEL %d s", math.ceil(endurance))
 
 	local target = targetStrip()
 	local eta = 0
@@ -1071,7 +1310,6 @@ local function updateHud(input)
 	end
 
 	if state.mode == "flying" and target then
-		local endurance = state.fuel -- seconds at cruise in clear air, like the estimate
 		if state.inStorm then
 			warnText.Text = string.format("IN THE STORM: slower, and burning fuel %s times as fast", tostring(weather.burnFactor or Config.Storm.BurnFactor))
 			warnText.TextColor3 = Color3.fromRGB(255, 200, 90)
@@ -1127,7 +1365,16 @@ local function updateHud(input)
 
 	local cargoLine = ""
 	if mission.request and not mission.done then
-		cargoLine = if mission.cargo > 0 then "Aboard: " .. animalNames() elseif mission.phase == "outbound" then "Waiting: " .. animalNames() else ""
+		if #mission.aboard > 0 then
+			local aboard = {}
+			for _, animal in mission.aboard do
+				table.insert(aboard, string.format("%s (%s)", animal.Name, moodWord(animal)))
+			end
+			cargoLine = "Aboard: " .. table.concat(aboard, ", ")
+		end
+		if #mission.waiting > 0 then
+			cargoLine ..= (if cargoLine ~= "" then "\n" else "") .. "Waiting: " .. Requests.names(mission.waiting)
+		end
 	end
 	statusText.Text = string.format("Coins %d\nTime %d s, bonus %d\nWind %d, blowing north\n%s", coins, mission.elapsed, timeBonus(), -weather.wind.Z, cargoLine)
 
@@ -1152,10 +1399,13 @@ local function updateHud(input)
 	mapPlane.Position = mapPoint(state.pos)
 	mapPlane.Rotation = -math.deg(state.yaw)
 	rangeRing.Position = mapPoint(state.pos)
-	local rangePixels = state.fuel * Config.CruiseSpeed * 2 * mapScale
+	local rangePixels = endurance * Config.CruiseSpeed * 2 * mapScale
 	rangeRing.Size = UDim2.fromOffset(rangePixels, rangePixels)
 
 	boostButton.Visible = state.mode == "flying"
+	treatButton.Visible = #mission.aboard > 0 and not mission.done
+	treatButton.Text = string.format("TREAT\n%d left", mission.treats)
+	treatButton.BackgroundTransparency = if mission.treats > 0 then 0.1 else 0.6
 	boostButton.BackgroundTransparency = if input.boost then 0 else 0.35
 	local landOffer = if approach and not state.armed[approach.strip.Name] then approach.strip.Town else nil
 	actButton.Visible = (state.mode == "parked" and mission.phase ~= "board") or landOffer ~= nil
@@ -1216,6 +1466,7 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 	dt = math.min(dt, 0.1)
 	local input = readInput()
 	FlightModel.step(state, input, dt, Config)
+	updateMoods(dt, input)
 
 	if mission.started and not mission.done and state.mode ~= "parked" then
 		mission.elapsed += dt
@@ -1263,6 +1514,16 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 		player:SetAttribute("Pickup", if mission.request then mission.request.Pickup else "")
 		player:SetAttribute("Dropoff", if mission.request then mission.request.Dropoff else "")
 		player:SetAttribute("Reason", if mission.request then mission.request.Reason.Key else "")
+		player:SetAttribute("Aboard", #mission.aboard)
+		player:SetAttribute("Treats", mission.treats)
+		player:SetAttribute("Sick", mission.sickCount)
+		player:SetAttribute("Handling", mission.handling)
+		player:SetAttribute("Waiting", #mission.waiting)
+		local calm = {}
+		for _, animal in mission.animals do
+			table.insert(calm, string.format("%s:%s:%.2f", animal.Name, mission.request.Moods[animal.Name], mission.calm[animal.Name]))
+		end
+		player:SetAttribute("Calm", table.concat(calm, ";"))
 	end
 end)
 

@@ -113,15 +113,17 @@ A grey-box prototype, single player, saved in the Studio place file with the scr
 - A storm front rolled fresh each flight, with wind, and a minimap that shows it.
 - Landing by choice, with approach gates and assisted touchdown.
 - Ten animal models. The ones on the request hop aboard, and hop out at the drop-off.
+- Capacity. The plane holds two medium crates. Each animal has a size and a weight: a large dog fills the plane, two small animals share a crate space. A request that does not fit in one load takes a second trip, which adds pay. Two crates never reach the 600 lb limit, so what weight costs is range: a loaded plane burns fuel faster.
+- Temperament. Each animal starts scared or playful. A scared one settles over time in the air; a storm or a rough landing unsettles any of them. Each animal that arrives relaxed adds a care bonus. How the plane is flown matters: gentle flying settles them, holding the controls hard over or boosting does not. The pilot carries three treats per request, each calming the most nervous animal aboard. A very nervous animal, or any unsettled one in a storm or thrown about, may be sick in its crate, which costs a cleaning fee. Their mood shows on the card, on their name label, in how they move, in lines during the flight and at the hand-over.
 - Phone, tablet and desktop layouts.
 - Unit tests for the flight rules and the request rules.
 
-Not built: who is waiting at the hand-over, capacity, animal temperaments, the logbook, anything to spend coins on, saving, co-op, and icing. Sounds are placeholders.
+Not built: who is waiting at the hand-over, trading fuel for load, the logbook, anything to spend coins on, saving, co-op, and icing. Sounds are placeholders.
 
 ## Build order from here
 
 1. **Requests and reasons.** Built, as text: the hand-over does not yet show anyone waiting.
-2. **Capacity and temperament.** Room, weight and the fuel trade-off on the starter plane; one request needs a second trip. Animals that arrive scared or playful and settle in flight.
+2. **Capacity and temperament.** Built. Fuel is always full, so there is no choice yet between fuel and load.
 3. **Logbook, and saving.** Saving needs the place published.
 4. **Later outcomes.**
 5. **A second plane, bought with coins.**
