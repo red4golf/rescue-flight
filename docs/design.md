@@ -4,7 +4,7 @@ Status: design only, written 2026-12-23 and revised the same day after a concept
 
 **Pitch:** fly a small plane out to stranded animals, load them, and get them home through weather before the fuel runs out. One to four players, with no chat needed.
 
-**Platform:** Roblox. **Audience:** age 16 and up at launch (to be verified, see Open decisions), phone first, sessions of 10–15 minutes.
+**Platform:** Roblox. **Audience:** age 16 and up at launch (to be verified, see Open decisions). Computer, tablet and phone are all targets, with keyboard, gamepad and touch controls from the start. Sessions of 10–15 minutes.
 
 ## Core loop
 
