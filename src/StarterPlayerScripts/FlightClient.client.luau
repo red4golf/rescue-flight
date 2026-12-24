@@ -483,17 +483,96 @@ end
 
 -- Puts the mission's animals beside a runway, or clears them when aboard. An animal
 -- whose kind has a model in ReplicatedStorage.RescueFlight.AnimalModels is shown as
--- itself; the rest wait in crates.
+-- itself; the rest wait in crates. They hop to and from the plane rather than popping.
 local animalModels = ReplicatedStorage.RescueFlight:FindFirstChild("AnimalModels")
-local crateLabels = {}
--- With besidePlane they gather next to the parked plane, where the camera can see them;
--- otherwise they wait at the middle of the strip.
-local function placeCrates(stripName, besidePlane)
-	for _, entry in crateLabels do
-		removeWorldLabel(entry)
+local animalEntries = {}
+local animalMoves = {}
+local loadingUntil = 0
+local TINY = 0.15 -- size of an animal as it goes into, or comes out of, the plane
+
+-- `position` is the centre of the crate-sized space the animal stands in.
+local function poseAnimal(entry, position, facing, scale)
+	if entry.isModel then
+		entry.instance:ScaleTo(Config.AnimalModelScale * scale)
+		local feet = position - Vector3.new(0, 3, 0)
+		entry.instance:PivotTo(CFrame.lookAt(feet, feet + facing))
+	else
+		entry.instance.Size = Vector3.one * 6 * scale
+		entry.instance.CFrame = CFrame.lookAt(position, position + facing)
 	end
-	table.clear(crateLabels)
+end
+
+local function labelAnimal(entry)
+	-- Staggered heights keep the names apart when the animals are seen end on.
+	entry.label = worldLabel(entry.spot + Vector3.new(0, 4 + entry.index * 5, 0), 700, Color3.fromRGB(255, 235, 190))
+	entry.label.label.TextSize = 14
+	entry.label.label.Text = string.format("%s the %s", entry.animal.Name, entry.animal.Kind)
+end
+
+local function clearAnimals()
+	for _, entry in animalEntries do
+		if entry.label then
+			removeWorldLabel(entry.label)
+		end
+	end
+	table.clear(animalEntries)
+	table.clear(animalMoves)
 	crateFolder:ClearAllChildren()
+end
+
+-- Hops an animal from one place to another, changing size on the way.
+local function hopAnimal(entry, from, to, delay, duration, hops, scaleFrom, scaleTo, onDone)
+	local travel = (to - from) * Vector3.new(1, 0, 1)
+	table.insert(animalMoves, {
+		entry = entry,
+		from = from,
+		to = to,
+		start = os.clock() + delay,
+		duration = duration,
+		hops = hops,
+		scaleFrom = scaleFrom,
+		scaleTo = scaleTo,
+		facing = if travel.Magnitude > 0.1 then travel.Unit else entry.facing,
+		onDone = onDone,
+	})
+	poseAnimal(entry, from, entry.facing, scaleFrom)
+end
+
+local function updateAnimals()
+	local now = os.clock()
+	for index = #animalMoves, 1, -1 do
+		local move = animalMoves[index]
+		local a = math.clamp((now - move.start) / move.duration, 0, 1)
+		if a >= 1 then
+			table.remove(animalMoves, index)
+			poseAnimal(move.entry, move.to, move.entry.facing, move.scaleTo)
+			if move.onDone then
+				move.onDone(move.entry)
+			end
+		elseif a > 0 then
+			-- Size changes only next to the plane: the last stretch going in, the first coming out.
+			local s
+			if move.scaleTo < move.scaleFrom then
+				s = math.clamp((a - 0.65) / 0.35, 0, 1)
+			else
+				s = math.clamp(a / 0.35, 0, 1)
+			end
+			local scale = move.scaleFrom + (move.scaleTo - move.scaleFrom) * s
+			local bounce = math.abs(math.sin(math.pi * move.hops * a)) * 4 * scale
+			poseAnimal(move.entry, move.from:Lerp(move.to, a) + Vector3.new(0, bounce, 0), move.facing, scale)
+		end
+	end
+end
+
+-- With besidePlane they gather next to the parked plane, where the camera can see them;
+-- otherwise they wait at the middle of the strip. `from` is "plane" to hop out of the
+-- plane, "previous" to hop over from where they stood before, or nil to just appear.
+local function placeCrates(stripName, besidePlane, from)
+	local previous = {}
+	for _, entry in animalEntries do
+		previous[entry.index] = entry.spot
+	end
+	clearAnimals()
 	local strip = stripName and stripsByName[stripName]
 	if not strip then
 		return
@@ -502,29 +581,24 @@ local function placeCrates(stripName, besidePlane)
 	local yaw = if besidePlane then state.parkYaw else strip.Yaw
 	local fwd = FlightModel.forward(yaw)
 	local side = FlightModel.right(yaw)
+	local planeSpot = Vector3.new(state.parkPos.X, strip.Center.Y + 5, state.parkPos.Z)
 	for index, animal in mission.animals do
 		local spot
 		if besidePlane then
-			local base = Vector3.new(state.parkPos.X, strip.Center.Y, state.parkPos.Z)
-			spot = base + side * (strip.Width / 2 + 6) + fwd * (14 + index * 16) + Vector3.new(0, 5, 0)
+			spot = planeSpot + side * (strip.Width / 2 + 6) + fwd * (14 + index * 16)
 		else
 			local offset = side * (strip.Width / 2 + 14) + fwd * ((index - (#mission.animals + 1) / 2) * 12)
 			spot = strip.Center + offset + Vector3.new(0, 5, 0)
 		end
 		local template = animalModels and animalModels:FindFirstChild(animal.Kind)
+		local instance
 		if template then
-			-- Standing on the ground, facing the runway.
-			local model = template:Clone()
-			model.Name = animal.Name
-			model:ScaleTo(Config.AnimalModelScale)
-			local feet = spot - Vector3.new(0, 3, 0)
-			model:PivotTo(CFrame.lookAt(feet, feet - side))
-			model.Parent = crateFolder
+			instance = template:Clone()
+			instance.Name = animal.Name
+			instance.Parent = crateFolder
 		else
-			new("Part", {
+			instance = new("Part", {
 				Name = animal.Name,
-				Size = Vector3.new(6, 6, 6),
-				CFrame = CFrame.new(spot) * CFrame.Angles(0, yaw, 0),
 				Color = Color3.fromRGB(200, 160, 90),
 				Material = Enum.Material.WoodPlanks,
 				Anchored = true,
@@ -532,12 +606,35 @@ local function placeCrates(stripName, besidePlane)
 				CanQuery = false,
 			}, crateFolder)
 		end
-		-- Staggered heights keep the names apart when the animals are seen end on.
-		local entry = worldLabel(spot + Vector3.new(0, 4 + index * 5, 0), 700, Color3.fromRGB(255, 235, 190))
-		entry.label.TextSize = 14
-		entry.label.Text = string.format("%s the %s", animal.Name, animal.Kind)
-		table.insert(crateLabels, entry)
+		-- Standing still they face the runway.
+		local entry = { instance = instance, isModel = template ~= nil, animal = animal, index = index, spot = spot, facing = -side }
+		table.insert(animalEntries, entry)
+		if from == "plane" then
+			hopAnimal(entry, planeSpot, spot, (index - 1) * 0.3, 0.9, 3, TINY, 1, labelAnimal)
+		elseif from == "previous" and previous[index] then
+			hopAnimal(entry, previous[index], spot, (index - 1) * 0.15, 1.6, 6, 1, 1, labelAnimal)
+		else
+			poseAnimal(entry, spot, entry.facing, 1)
+			labelAnimal(entry)
+		end
 	end
+end
+
+-- Sends the waiting animals hopping into the parked plane.
+local function boardAnimals()
+	local planeSpot = Vector3.new(state.pos.X, 5, state.pos.Z)
+	for _, entry in animalEntries do
+		if entry.label then
+			removeWorldLabel(entry.label)
+			entry.label = nil
+		end
+		planeSpot = Vector3.new(planeSpot.X, entry.spot.Y, planeSpot.Z)
+		hopAnimal(entry, entry.spot, planeSpot, (entry.index - 1) * 0.3, 0.9, 3, 1, TINY, function(done)
+			done.instance:Destroy()
+		end)
+	end
+	loadingUntil = os.clock() + (#animalEntries - 1) * 0.3 + 0.9
+	table.clear(animalEntries)
 end
 
 -- Rolls a fresh mission: weather, plane back at Home, and which animals need a lift.
@@ -636,8 +733,10 @@ local function doAction()
 	elseif state.strip == "Remote" and mission.phase == "outbound" then
 		mission.cargo = #mission.animals
 		mission.phase = "return"
-		placeCrates(nil)
+		boardAnimals()
 		say(string.format("%s are aboard. Fly them home: it is a headwind all the way.", animalNames()), 6)
+	elseif os.clock() < loadingUntil then
+		return -- the animals are still hopping aboard
 	elseif FlightModel.takeoff(state) then
 		mission.started = true
 		armDestination()
@@ -663,11 +762,11 @@ local function handleEvent(event)
 			local bonus = timeBonus()
 			local penalty = mission.rough * Config.RoughLandingPenalty
 			local payout = math.max(0, Config.BasePayout + bonus - penalty)
-			placeCrates("Home", true)
+			placeCrates("Home", true, "plane")
 			say(string.format("%s %s are home!", touchdown, animalNames()), Config.ReunionSeconds)
 			finish("Rescue complete", payout, string.format("%s are home.\nTime bonus %d, rough landings -%d.", animalNames(), bonus, penalty), Config.ReunionSeconds)
 		elseif event.strip == "Remote" and mission.phase == "outbound" then
-			placeCrates("Remote", true)
+			placeCrates("Remote", true, "previous")
 			say(touchdown .. " The animals are waiting: load them.", 6)
 		else
 			say(string.format("%s Refuelling at %s. Take off when the tank is full.", touchdown, event.strip), 6)
@@ -676,7 +775,7 @@ local function handleEvent(event)
 		say(string.format("Out of fuel. Gliding to %s.", event.strip), 6)
 	elseif event.name == "glidedIn" then
 		if mission.cargo > 0 then
-			placeCrates(event.strip, true)
+			placeCrates(event.strip, true, "plane")
 			say(string.format("%s are safe at %s.", animalNames(), event.strip), Config.ReunionSeconds)
 			finish((if event.strip == "Home" then "Out of fuel: glided home" else "Diverted: out of fuel"), Config.FuelOutPayoutWithCargo, string.format("%s are safe at %s.\nReduced payout.", animalNames(), event.strip), Config.ReunionSeconds)
 		else
@@ -871,6 +970,7 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 		entry.part.CFrame = planeCFrame * entry.offset
 	end
 	updateStreaks(dt)
+	updateAnimals()
 	updateSound(dt)
 
 	camYaw += FlightModel.angleDiff(state.yaw, camYaw) * math.min(1, 4 * dt)
