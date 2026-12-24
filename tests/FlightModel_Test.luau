@@ -219,6 +219,23 @@ return function(t)
 		expect.equal(down.pos.Y, cfg.MinAlt)
 	end)
 
+	-- Flying down the approach of a strip the pilot has not chosen must not land there.
+	t.test("an unarmed strip does not capture the plane", function()
+		local s = onHomeApproach(0)
+		s.armed = { Remote = true }
+		run(s, 3)
+		expect.equal(s.mode, "flying")
+		expect.falsy(event(s, "captured"))
+	end)
+
+	-- Arming a strip lets the assist take the plane there.
+	t.test("an armed strip captures the plane", function()
+		local s = onHomeApproach(0)
+		s.armed = { Home = true }
+		run(s, 1)
+		expect.equal(event(s, "captured").strip, "Home")
+	end)
+
 	-- Heading differences wrap the short way round.
 	t.test("angleDiff wraps to the short way round", function()
 		expect.near(FM.angleDiff(math.rad(350), math.rad(10)), math.rad(-20), 1e-6)

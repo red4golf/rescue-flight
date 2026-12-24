@@ -159,11 +159,17 @@ function FlightModel.approach(s, cfg, range)
 end
 
 -- Looks for a runway whose approach funnel the plane is inside and lined up with.
+-- s.armed (optional, set by the mission) is a set of strip names the pilot means to
+-- land at, so that flying past another strip does not land there by accident.
 local function findCapture(s, cfg)
 	if s.pos.Y > cfg.CaptureMaxAlt then
 		return nil
 	end
 	for _, strip in cfg.Strips do
+		-- With s.armed set, only the strips named in it can take the plane.
+		if s.armed and not s.armed[strip.Name] then
+			continue
+		end
 		for _, sign in { 1, -1 } do
 			local a = approachTo(s, strip, sign)
 			local fwd, side, landingYaw = a.fwd, a.side, a.yaw

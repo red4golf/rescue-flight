@@ -573,7 +573,21 @@ local function finish(title, payout, detail)
 	resultPanel.Visible = true
 end
 
+-- The landing assist only takes the plane at strips the pilot means to land at: the
+-- mission's destination always, any other strip once Land is pressed on its approach.
+local function armDestination()
+	state.armed = { [if mission.phase == "outbound" then "Remote" else "Home"] = true }
+end
+
 local function doAction()
+	if state.mode == "flying" then
+		local approach = FlightModel.approach(state, Config, 1500)
+		if approach and not state.armed[approach.strip.Name] then
+			state.armed[approach.strip.Name] = true
+			say(string.format("Landing at %s. Line up with the gates.", approach.strip.Name), 4)
+		end
+		return
+	end
 	if state.mode ~= "parked" then
 		return
 	end
@@ -588,6 +602,7 @@ local function doAction()
 		say(string.format("%s are aboard. Fly them home: it is a headwind all the way.", animalNames()), 6)
 	elseif FlightModel.takeoff(state) then
 		mission.started = true
+		armDestination()
 	end
 end
 
@@ -676,6 +691,10 @@ local function updateHud(input)
 	if not approach then
 		approachText.Text = ""
 		lightGates(nil)
+	elseif not state.armed[approach.strip.Name] then
+		approachText.Text = string.format("%s is ahead: press Land to stop there", approach.strip.Name)
+		approachText.TextColor3 = Color3.new(1, 1, 1)
+		lightGates(nil)
 	elseif state.pos.Y > Config.CaptureMaxAlt then
 		approachText.Text = string.format("%s approach: too high to land, descend", approach.strip.Name)
 		approachText.TextColor3 = Color3.fromRGB(255, 200, 90)
@@ -732,8 +751,11 @@ local function updateHud(input)
 
 	boostButton.Visible = state.mode == "flying"
 	boostButton.BackgroundTransparency = if input.boost then 0 else 0.35
-	actButton.Visible = state.mode == "parked"
-	if mission.done then
+	local landOffer = if approach and not state.armed[approach.strip.Name] then approach.strip.Name else nil
+	actButton.Visible = state.mode == "parked" or landOffer ~= nil
+	if landOffer then
+		actButton.Text = "Land at " .. landOffer
+	elseif mission.done then
 		actButton.Text = "Fly again"
 	elseif state.strip == "Remote" and mission.phase == "outbound" then
 		actButton.Text = "Load animals"
