@@ -142,6 +142,28 @@ end
 local engineSound = loopingSound("Engine", Config.Sounds.Engine)
 local stormSound = loopingSound("StormWind", Config.Sounds.Storm)
 
+-- One-shot effects, by their name in Config.Sounds. Each has one player, made at the
+-- start so it has loaded by the time it is wanted; playing it again starts it over.
+local effects = {}
+local soundFlags = {}
+for name, asset in Config.Sounds do
+	if name ~= "Engine" and name ~= "Storm" and asset ~= "" then
+		local audio = new("AudioPlayer", { Name = name, Asset = asset, Volume = 0.5 }, world)
+		new("Wire", { SourceInstance = audio, TargetInstance = audioOut }, audio)
+		effects[name] = audio
+	end
+end
+local function playSound(name, volume, speed)
+	local audio = effects[name]
+	if not audio then
+		return
+	end
+	audio.Volume = volume or 0.5
+	audio.PlaybackSpeed = speed or 1
+	audio.TimePosition = 0
+	audio:Play()
+end
+
 ---------------------------------------------------------------------------
 -- HUD
 ---------------------------------------------------------------------------
@@ -415,6 +437,9 @@ local function showPanel(panel, visible)
 		panel.Position = home
 		panel.Visible = visible
 		return
+	end
+	if visible then
+		playSound("Click", 0.35)
 	end
 	if visible and not panel.Visible then
 		panel.GroupTransparency = 1
@@ -1121,6 +1146,14 @@ local function clearAnimals()
 	crateFolder:ClearAllChildren()
 end
 
+-- A row in front of the airfield's animal shelter: where animals wait to be collected,
+-- and where they gather once delivered. They stand facing the runway.
+local function shelterSpot(strip, index, count)
+	local row = Config.ShelterRow
+	local back = row.Back + (index - (count + 1) / 2) * row.Spacing
+	return strip.Center + FlightModel.right(strip.Yaw) * row.Right - FlightModel.forward(strip.Yaw) * back + Vector3.new(0, 5.6, 0)
+end
+
 -- Hops an animal from one place to another, changing size on the way.
 local function hopAnimal(entry, from, to, delay, duration, hops, scaleFrom, scaleTo, onDone)
 	local travel = (to - from) * Vector3.new(1, 0, 1)
@@ -1181,9 +1214,36 @@ local function updateAnimals()
 	end
 end
 
+-- An animal that has just hopped out beside the plane: it gets its name label and
+-- speaks, and if it has somewhere to go on to (entry.goal, the shelter), it sets off
+-- after a moment.
+local function steppedOut(entry)
+	labelAnimal(entry)
+	local kind = entry.animal.Kind
+	local voice = if kind:find("cat") or kind == "kitten" then "Meow" elseif kind == "rabbit" then nil else "Bark"
+	if voice then
+		playSound(voice, 0.5, 0.9 + (entry.index % 3) * 0.1)
+	end
+	task.delay(1.3, function()
+		if not entry.goal or not table.find(animalEntries, entry) then
+			return
+		end
+		if entry.label then
+			removeWorldLabel(entry.label)
+			entry.label = nil
+		end
+		local from = entry.spot
+		local distance = (entry.goal - from).Magnitude
+		entry.spot = entry.goal
+		entry.facing = entry.goalFacing
+		entry.goal = nil
+		hopAnimal(entry, from, entry.spot, 0, math.clamp(distance / 32, 0.8, 3.2), math.max(2, math.round(distance / 10)), 1, 1, labelAnimal)
+	end)
+end
+
 -- Puts `animals` beside a runway in place of any shown before. With besidePlane they
 -- gather next to the parked plane, where the camera can see them; otherwise they wait
--- at the middle of the strip. `from` is "plane" to hop out of the plane, "previous" to
+-- in front of the airfield's shelter. `from` is "plane" to hop out of the plane, "previous" to
 -- hop over from where they stood before, or nil to just appear. With "plane", `arriving`
 -- (optional) names the ones that hop out; the rest are already standing there.
 local function placeCrates(stripName, besidePlane, from, animals, arriving)
@@ -1216,8 +1276,7 @@ local function placeCrates(stripName, besidePlane, from, animals, arriving)
 			local fan = (#animals - index) * 5.5 * animalScale()
 			spot = planeSpot + side * (strip.Width / 2 + 6 + fan) + fwd * (14 + index * 16)
 		else
-			local offset = side * (strip.Width / 2 + 14) + fwd * ((index - (#animals + 1) / 2) * 12)
-			spot = strip.Center + offset + Vector3.new(0, 5, 0)
+			spot = shelterSpot(strip, index, #animals)
 		end
 		local template = animalModels and animalModels:FindFirstChild(animal.Kind)
 		local instance
@@ -1242,14 +1301,14 @@ local function placeCrates(stripName, besidePlane, from, animals, arriving)
 			animal = animal,
 			index = index,
 			spot = spot,
-			facing = -side,
+			facing = if besidePlane then -side else -FlightModel.right(strip.Yaw),
 			mood = mission.request.Moods[animal.Name],
 		}
 		table.insert(animalEntries, entry)
 		-- A frightened animal moves slowly and hangs back; the rest keep a steady pace.
 		local nervous = (mission.calm[animal.Name] or 1) < 0.5
 		if from == "plane" and (not arriving or table.find(arriving, animal)) then
-			hopAnimal(entry, planeSpot, spot, (index - 1) * 0.3, if nervous then 1.4 else 0.9, if nervous then 2 else 3, TINY, 1, labelAnimal)
+			hopAnimal(entry, planeSpot, spot, (index - 1) * 0.3, if nervous then 1.4 else 0.9, if nervous then 2 else 3, TINY, 1, steppedOut)
 		elseif from == "previous" and previous[animal.Name] then
 			local distance = (spot - previous[animal.Name]).Magnitude
 			local duration = math.clamp(distance / (if nervous then 18 else 30), 0.6, 4)
@@ -1488,6 +1547,7 @@ local function acceptRequest(index)
 	end
 	state.loadBurn = 1
 	showPanel(boardPanel, false)
+	playSound("Click", 0.45)
 	GuiService.SelectedObject = nil
 
 	faceAlongRunway(stripsByName[request.Pickup].Center)
@@ -1749,8 +1809,28 @@ local function arrive(stripName, touchdown)
 		for _, animal in delivered do
 			table.insert(mission.delivered, animal)
 		end
-		-- The ones brought on an earlier trip are there to meet them.
+		-- They hop out beside the plane, then go on to the shelter. The ones brought on
+		-- an earlier trip are already there.
 		placeCrates(stripName, true, "plane", mission.delivered, delivered)
+		local strip = stripsByName[stripName]
+		local shelterCentre = Vector3.zero
+		for _, entry in animalEntries do
+			local goal = shelterSpot(strip, entry.index, #animalEntries)
+			shelterCentre += goal / #animalEntries
+			if table.find(delivered, entry.animal) then
+				entry.goal = goal
+				entry.goalFacing = -FlightModel.right(strip.Yaw)
+			else
+				if entry.label then
+					removeWorldLabel(entry.label)
+					entry.label = nil
+				end
+				entry.spot = goal
+				entry.facing = -FlightModel.right(strip.Yaw)
+				poseAnimal(entry, goal, entry.facing, 1)
+				labelAnimal(entry)
+			end
+		end
 		for _, animal in delivered do
 			local words, relaxed = Requests.arrival(request.Moods[animal.Name], mission.calm[animal.Name])
 			table.insert(mission.arrivals, string.format("%s %s.", animal.Name, words))
@@ -1772,13 +1852,17 @@ local function arrive(stripName, touchdown)
 		end
 		finish("Delivered to " .. town(stripName), payout, detail, Config.ReunionSeconds, stripName, true, mission.delivered)
 		-- The camera leaves the chase view for a spot beside the plane, looking at the
-		-- animals: they face the plane, so this is where their faces can be seen.
-		if #animalEntries > 0 and not GuiService.ReducedMotionEnabled then
-			local centre = Vector3.zero
-			for _, entry in animalEntries do
+		-- animals: they face the plane, so this is where their faces can be seen. When
+		-- they set off for the shelter it goes with them, and ends in front of them there.
+		local centre, stepping = Vector3.zero, 0
+		for _, entry in animalEntries do
+			if entry.goal then
 				centre += entry.spot
+				stepping += 1
 			end
-			centre /= #animalEntries
+		end
+		if stepping > 0 and not GuiService.ReducedMotionEnabled then
+			centre /= stepping
 			local planeSpot = Vector3.new(state.parkPos.X, centre.Y, state.parkPos.Z)
 			local across = centre - planeSpot
 			if across.Magnitude > 1 then
@@ -1789,6 +1873,11 @@ local function arrive(stripName, touchdown)
 					mid = centre,
 					offset = -toward * math.min(across.Magnitude - 10, 40) + aside * 10 + Vector3.new(0, 7, 0),
 				}
+				-- It ends out on the runway, square on to the shelter, where the parked van
+				-- and the other buildings are off to the sides.
+				shot.moveAt = os.clock() + 2.8
+				shot.mid2 = shelterCentre
+				shot.offset2 = -FlightModel.right(strip.Yaw) * 44 + Vector3.new(0, 8, 0)
 			end
 		end
 		return true
@@ -2022,8 +2111,16 @@ local function updateHud(input)
 	if resultCountStart then
 		local t = (now - resultCountStart) / COUNT_SECONDS
 		writeResult(math.floor(resultPayout * countEase(t) + 0.5))
+		if t >= 0 and not soundFlags.counting and resultPayout > 0 then
+			soundFlags.counting = true
+			playSound("Coins", 0.5)
+		end
 		if t >= 1 then
 			resultCountStart = nil
+			if soundFlags.counting then
+				playSound("Chime", 0.4)
+			end
+			soundFlags.counting = false
 		end
 	end
 	if not coinsHeld then
@@ -2138,6 +2235,14 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 	FlightModel.step(state, input, dt, flightCfg)
 	updateMoods(dt, input)
 
+	-- The tyres chirp as the wheels meet the runway: harder after a rough approach.
+	local wheelsDown = state.mode == "landing" and state.pos.Y <= Config.GroundY + 0.05
+	if wheelsDown and not soundFlags.wheelsDown then
+		local smooth = state.land and state.land.smooth
+		playSound("Touchdown", if smooth then 0.3 else 0.6, if smooth then 1.1 else 0.9)
+	end
+	soundFlags.wheelsDown = wheelsDown
+
 	if mission.started and not mission.done and state.mode ~= "parked" then
 		mission.elapsed += dt
 	end
@@ -2189,9 +2294,15 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 		if shot.endAt and now - shot.endAt > 0.9 then
 			shot = nil
 		else
+			local mid, offset = shot.mid, shot.offset
+			if shot.moveAt then
+				local along = countEase((now - shot.moveAt) / 3.4)
+				mid = mid:Lerp(shot.mid2, along)
+				offset = offset:Lerp(shot.offset2, along)
+			end
 			local turn = math.rad(math.min(-5 + 1.2 * (now - shot.start), 7))
-			local from = shot.mid + CFrame.Angles(0, turn, 0) * shot.offset
-			view = view:Lerp(CFrame.lookAt(from, shot.mid), weight)
+			local from = mid + CFrame.Angles(0, turn, 0) * offset
+			view = view:Lerp(CFrame.lookAt(from, mid), weight)
 			fieldOfView = 70 - 14 * weight
 		end
 	end

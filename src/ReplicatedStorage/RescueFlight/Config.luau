@@ -118,7 +118,11 @@ local Config = {
 	-- in the place file) has one named after its Kind; otherwise it waits in a crate.
 	-- Name an animal here to put it on every board, to judge its model; nil picks at random.
 	FeaturedAnimal = nil,
-	ReunionSeconds = 4, -- the animals are shown at the strip this long before the result panel
+	ReunionSeconds = 8.5, -- the animals are shown at the strip this long before the result panel
+	-- Where animals wait at a pickup, and gather after a delivery: a row in front of the
+	-- airfield's animal shelter (studio/build_airports.luau). Right is studs to the right
+	-- of the strip's heading, Back is studs back along the runway from its middle.
+	ShelterRow = { Right = 64, Back = 1, Spacing = 11 },
 	AnimalModelScale = 1.6, -- larger than life, to read from the cockpit camera
 	AnimalSmallScreenScale = 1.4, -- and this much larger again on a phone-sized screen
 	-- Space is in medium dog crates; Weight is in pounds with the crate.
@@ -139,6 +143,15 @@ local Config = {
 	Sounds = {
 		Engine = "rbxassetid://8907185231",
 		Storm = "rbxassetid://9125742262",
+		-- One-shot effects, from Roblox's licensed library (Pro Sound Effects, Roblox).
+		Touchdown = "rbxassetid://9126103903", -- tyres chirp as the wheels meet the runway
+		Coins = "rbxassetid://9125726243", -- while the payout counts up
+		Chime = "rbxassetid://9126073064", -- when the count finishes
+		Click = "rbxassetid://15675059323", -- a panel opening, a request accepted
+		-- Animal voices, played as each one hops out of the plane. Left empty until
+		-- someone has chosen them by ear.
+		Bark = "",
+		Meow = "",
 	},
 
 	-- Map. Yaw 0 faces -Z; the first strip is where the pilot starts. Name is the key
