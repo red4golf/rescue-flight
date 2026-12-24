@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
 local player = Players.LocalPlayer
 local shared = ReplicatedStorage:WaitForChild("RescueFlight")
@@ -386,24 +387,82 @@ local mapPlane = new("TextLabel", {
 	ZIndex = 7,
 }, map)
 
-local resultPanel = new("TextLabel", {
+-- Panels fade in, rising a little into place, and fade out again. Each is a
+-- CanvasGroup, so everything on it fades as one. `shown` is what the rest of the script
+-- asks: a panel that is still fading out already counts as closed. With the device's
+-- reduced-motion setting on, panels appear and go at once.
+local shown = {}
+local panelHome = {}
+local panelTween = {}
+local PANEL_FADE = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local PANEL_RISE = 14
+local function showPanel(panel, visible)
+	if (shown[panel] == true) == visible then
+		return
+	end
+	shown[panel] = visible
+	local home = panelHome[panel]
+	if not home then
+		home = panel.Position
+		panelHome[panel] = home
+	end
+	if panelTween[panel] then
+		panelTween[panel]:Cancel()
+		panelTween[panel] = nil
+	end
+	if GuiService.ReducedMotionEnabled then
+		panel.GroupTransparency = 0
+		panel.Position = home
+		panel.Visible = visible
+		return
+	end
+	if visible and not panel.Visible then
+		panel.GroupTransparency = 1
+		panel.Position = home + UDim2.fromOffset(0, PANEL_RISE)
+	end
+	panel.Visible = true
+	local tween = TweenService:Create(panel, PANEL_FADE, {
+		GroupTransparency = if visible then 0 else 1,
+		Position = if visible then home else home + UDim2.fromOffset(0, PANEL_RISE),
+	})
+	panelTween[panel] = tween
+	if not visible then
+		tween.Completed:Connect(function(playbackState)
+			if playbackState == Enum.PlaybackState.Completed and not shown[panel] then
+				panel.Visible = false
+			end
+		end)
+	end
+	tween:Play()
+end
+
+local resultPanel = new("CanvasGroup", {
+	Name = "Result",
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.42),
 	Size = UDim2.fromOffset(470, 270),
 	BackgroundColor3 = Color3.fromRGB(20, 25, 35),
 	BackgroundTransparency = 0.1,
-	Font = Enum.Font.GothamBold,
-	TextSize = 17,
-	TextColor3 = Color3.new(1, 1, 1),
-	TextWrapped = true,
+	BorderSizePixel = 0,
 	Visible = false,
 	ZIndex = 8,
 }, gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, resultPanel)
+local resultText = new("TextLabel", {
+	Name = "Text",
+	Position = UDim2.fromOffset(10, 6),
+	Size = UDim2.new(1, -20, 1, -12),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBold,
+	TextSize = 17,
+	TextColor3 = Color3.new(1, 1, 1),
+	TextWrapped = true,
+	ZIndex = 9,
+}, resultPanel)
 
 -- The request board: cards from dispatch, shown while the plane is parked with no
 -- request in hand. It sits beside the minimap, so the storm can be read while choosing.
-local boardPanel = new("Frame", {
+local boardPanel = new("CanvasGroup", {
 	Name = "RequestBoard",
 	Position = UDim2.fromOffset(176, 44),
 	Size = UDim2.new(1, -184, 1, -52),
@@ -608,7 +667,7 @@ logbookButton = new("TextButton", {
 }, boardPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, logbookButton)
 
-local logbookPanel = new("Frame", {
+local logbookPanel = new("CanvasGroup", {
 	Name = "Logbook",
 	Position = boardPanel.Position,
 	Size = boardPanel.Size,
@@ -672,7 +731,7 @@ local logbookList = new("ScrollingFrame", {
 new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, logbookList)
 
 local function showLogbook(visible)
-	logbookPanel.Visible = visible
+	showPanel(logbookPanel, visible)
 	if not visible then
 		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
 			GuiService.SelectedObject = logbookButton
@@ -813,7 +872,7 @@ local hangarButton = new("TextButton", {
 }, boardPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, hangarButton)
 
-local hangarPanel = new("Frame", {
+local hangarPanel = new("CanvasGroup", {
 	Name = "Hangar",
 	Position = boardPanel.Position,
 	Size = boardPanel.Size,
@@ -892,13 +951,13 @@ local function hangarAction(key)
 		end
 	end
 	hangarBusy = false
-	if hangarPanel.Visible then
+	if shown[hangarPanel] then
 		showHangar(true)
 	end
 end
 
 showHangar = function(visible)
-	hangarPanel.Visible = visible
+	showPanel(hangarPanel, visible)
 	if not visible then
 		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
 			GuiService.SelectedObject = hangarButton
@@ -1354,6 +1413,27 @@ end
 -- Ends the mission. The result panel waits for `delay` seconds first, so the animals
 -- can be seen arriving before it covers them.
 local resultShowAt = nil
+
+-- Coins are counted up where the pilot can watch: the payout on the result panel from
+-- nothing, and the total in the corner from what it was. `coins` itself changes at
+-- once; `shownCoins` is the number on screen, held still from the end of a flight
+-- until its result panel opens.
+local COUNT_SECONDS = 1.2
+local resultHead, resultPayout, resultTime = "", 0, 0
+local resultCountStart = nil
+local shownCoins, coinFrom, coinTarget, coinStart = 0, 0, 0, 0
+local coinsHeld = false
+local function countEase(t)
+	t = math.clamp(t, 0, 1)
+	return 1 - (1 - t) ^ 3
+end
+local function writeResult(payoutShown)
+	resultText.Text = string.format("%s\nPayout: %d coins. Time: %d s", resultHead, payoutShown, resultTime)
+end
+
+-- The camera's look at the animals arriving: set at the last drop-off, ended when the
+-- board opens again.
+local shot = nil
 -- `toStrip`, `delivered` and `animals` say what goes in the logbook: where the plane
 -- stopped, whether that was the drop-off, and which animals it had carried there.
 local function finish(title, payout, detail, delay, toStrip, delivered, animals)
@@ -1363,8 +1443,10 @@ local function finish(title, payout, detail, delay, toStrip, delivered, animals)
 		local name = animal.Name
 		table.insert(outcomes, { Name = name, Mood = mission.request.Moods[name], Calm = mission.calm[name], Sick = mission.sick[name] == true })
 	end
+	coinsHeld = true
 	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes))
-	resultPanel.Text = string.format("%s\n\n%s\nPayout: %d coins. Time: %d s", title, detail, payout, mission.elapsed)
+	resultHead, resultPayout, resultTime = title .. "\n\n" .. detail, payout, mission.elapsed
+	writeResult(0)
 	resultShowAt = os.clock() + (delay or 0)
 end
 
@@ -1405,7 +1487,7 @@ local function acceptRequest(index)
 		mission.said[animal.Name] = mission.calm[animal.Name]
 	end
 	state.loadBurn = 1
-	boardPanel.Visible = false
+	showPanel(boardPanel, false)
 	GuiService.SelectedObject = nil
 
 	faceAlongRunway(stripsByName[request.Pickup].Center)
@@ -1540,7 +1622,12 @@ local function openBoard()
 	drawStorm()
 	clearAnimals()
 	resultShowAt = nil
-	resultPanel.Visible = false
+	resultCountStart = nil
+	coinsHeld = false
+	showPanel(resultPanel, false)
+	if shot and not shot.endAt then
+		shot.endAt = os.clock()
+	end
 
 	for _, child in boardCards:GetChildren() do
 		if child:IsA("GuiObject") then
@@ -1555,7 +1642,7 @@ local function openBoard()
 		table.insert(summary, string.format("%s:%s>%s", request.Reason.Key, request.Pickup, request.Dropoff))
 	end
 	player:SetAttribute("Requests", table.concat(summary, ";"))
-	boardPanel.Visible = true
+	showPanel(boardPanel, true)
 	-- With a gamepad, start with the first card selected so the stick can move between them.
 	if first and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
 		GuiService.SelectedObject = first
@@ -1684,6 +1771,26 @@ local function arrive(stripName, touchdown)
 			detail ..= string.format(" Cleaning the plane -%d.", cleanup)
 		end
 		finish("Delivered to " .. town(stripName), payout, detail, Config.ReunionSeconds, stripName, true, mission.delivered)
+		-- The camera leaves the chase view for a spot beside the plane, looking at the
+		-- animals: they face the plane, so this is where their faces can be seen.
+		if #animalEntries > 0 and not GuiService.ReducedMotionEnabled then
+			local centre = Vector3.zero
+			for _, entry in animalEntries do
+				centre += entry.spot
+			end
+			centre /= #animalEntries
+			local planeSpot = Vector3.new(state.parkPos.X, centre.Y, state.parkPos.Z)
+			local across = centre - planeSpot
+			if across.Magnitude > 1 then
+				local toward = across.Unit
+				local aside = Vector3.new(-toward.Z, 0, toward.X)
+				shot = {
+					start = os.clock(),
+					mid = centre,
+					offset = -toward * math.min(across.Magnitude - 10, 40) + aside * 10 + Vector3.new(0, 7, 0),
+				}
+			end
+		end
 		return true
 	elseif stripName == request.Pickup and mission.phase == "outbound" then
 		placeCrates(stripName, true, "previous", mission.waiting)
@@ -1907,7 +2014,23 @@ local function updateHud(input)
 	end
 	if resultShowAt and os.clock() >= resultShowAt then
 		resultShowAt = nil
-		resultPanel.Visible = true
+		showPanel(resultPanel, true)
+		resultCountStart = os.clock() + 0.35
+		coinsHeld = false
+	end
+	local now = os.clock()
+	if resultCountStart then
+		local t = (now - resultCountStart) / COUNT_SECONDS
+		writeResult(math.floor(resultPayout * countEase(t) + 0.5))
+		if t >= 1 then
+			resultCountStart = nil
+		end
+	end
+	if not coinsHeld then
+		if coinTarget ~= coins then
+			coinFrom, coinTarget, coinStart = shownCoins, coins, math.max(now, resultCountStart or now)
+		end
+		shownCoins = coinFrom + (coinTarget - coinFrom) * countEase((now - coinStart) / COUNT_SECONDS)
 	end
 
 	local cargoLine = ""
@@ -1923,7 +2046,7 @@ local function updateHud(input)
 			cargoLine ..= (if cargoLine ~= "" then "\n" else "") .. "Waiting: " .. Requests.names(mission.waiting)
 		end
 	end
-	statusText.Text = string.format("Coins %d\nTime %d s, bonus %d\nWind %d, blowing north\n%s", coins, mission.elapsed, timeBonus(), -weather.wind.Z, cargoLine)
+	statusText.Text = string.format("Coins %d\nTime %d s, bonus %d\nWind %d, blowing north\n%s", math.floor(shownCoins + 0.5), mission.elapsed, timeBonus(), -weather.wind.Z, cargoLine)
 
 	for name, label in markers do
 		local strip = stripsByName[name]
@@ -2053,9 +2176,28 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 	if state.inStorm then
 		camPos += Vector3.new(shakeRandom:NextNumber(-1, 1), shakeRandom:NextNumber(-1, 1), shakeRandom:NextNumber(-1, 1)) * 0.6
 	end
+	local view = CFrame.lookAt(camPos, state.pos + back * 25)
+	local fieldOfView = if state.boosting then 80 else 70
+	if shot then
+		-- Eases out of the chase view, drifts slowly round the animals, and eases back
+		-- once the board is open again.
+		local now = os.clock()
+		local weight = countEase((now - shot.start) / 1.8)
+		if shot.endAt then
+			weight *= 1 - countEase((now - shot.endAt) / 0.9)
+		end
+		if shot.endAt and now - shot.endAt > 0.9 then
+			shot = nil
+		else
+			local turn = math.rad(math.min(-5 + 1.2 * (now - shot.start), 7))
+			local from = shot.mid + CFrame.Angles(0, turn, 0) * shot.offset
+			view = view:Lerp(CFrame.lookAt(from, shot.mid), weight)
+			fieldOfView = 70 - 14 * weight
+		end
+	end
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.lookAt(camPos, state.pos + back * 25)
-	camera.FieldOfView = camera.FieldOfView + ((if state.boosting then 80 else 70) - camera.FieldOfView) * math.min(1, 3 * dt)
+	camera.CFrame = view
+	camera.FieldOfView = camera.FieldOfView + (fieldOfView - camera.FieldOfView) * math.min(1, 3 * dt)
 
 	updateHud(input)
 
