@@ -1,7 +1,6 @@
 -- Grey-box flight prototype: plane, camera, controls, HUD and one mission.
 -- Everything here is local to the player; nothing is replicated yet.
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -61,42 +60,108 @@ planePart("Tailplane", Vector3.new(11, 0.5, 3), CFrame.new(0, 0.5, 8), grey)
 planePart("Fin", Vector3.new(0.6, 5, 4), CFrame.new(0, 3.5, 8), dark)
 planePart("Nose", Vector3.new(3, 3, 2), CFrame.new(0, 0, -10), dark)
 
-local markers = {}
+local markers = {} -- strip name labels, made once the HUD exists
+
+-- Approach gates built by studio/build_greybox.luau, grouped by runway end so the
+-- set the plane is lined up with can light up.
+local gateSets = {}
+local greyBox = workspace:WaitForChild("GreyBox")
 for _, strip in Config.Strips do
-	local anchor = new("Part", {
-		Name = strip.Name .. "Marker",
-		Size = Vector3.one,
-		Position = strip.Center + Vector3.new(0, 70, 0),
-		Transparency = 1,
-		Anchored = true,
-		CanCollide = false,
-		CanQuery = false,
-	}, world)
-	local board = new("BillboardGui", {
-		Size = UDim2.fromOffset(150, 44),
-		AlwaysOnTop = true,
-		MaxDistance = math.huge,
-	}, anchor)
-	markers[strip.Name] = new("TextLabel", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
-		TextSize = 16,
-		TextColor3 = Color3.new(1, 1, 1),
-		TextStrokeTransparency = 0.4,
-		Text = strip.Name,
-	}, board)
+	local sets = { [1] = {}, [-1] = {} }
+	for _, part in greyBox:WaitForChild(strip.Name):GetChildren() do
+		local sign = part:GetAttribute("End")
+		if sign and sets[sign] then
+			table.insert(sets[sign], { part = part, color = part.Color })
+		end
+	end
+	gateSets[strip.Name] = sets
 end
+
+local litGates = nil
+local function lightGates(set)
+	if set == litGates then
+		return
+	end
+	if litGates then
+		for _, gate in litGates do
+			gate.part.Color = gate.color
+			gate.part.Transparency = 0.2
+		end
+	end
+	litGates = set
+	if set then
+		for _, gate in set do
+			gate.part.Color = Color3.new(1, 1, 1)
+			gate.part.Transparency = 0
+		end
+	end
+end
+
+-- Storm cells and animal crates are rebuilt for each mission.
+local stormFolder = new("Folder", { Name = "Storm" }, world)
+local crateFolder = new("Folder", { Name = "Animals" }, world)
+
+-- Streaks hanging in the air ahead of the plane: they show airspeed as they pass.
+local STREAK_COUNT = 16
+local streaks = {}
+for index = 1, STREAK_COUNT do
+	streaks[index] = {
+		part = new("Part", {
+			Name = "Streak",
+			Size = Vector3.new(0.25, 0.25, 10),
+			Color = Color3.new(1, 1, 1),
+			Material = Enum.Material.Neon,
+			Transparency = 1,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CastShadow = false,
+		}, world),
+	}
+end
+
+-- Sound. Asset ids live in Config.Sounds; an empty id leaves that sound out.
+local audioOut = new("AudioDeviceOutput", { Name = "FlightAudioOut" }, world)
+local function loopingSound(name, asset)
+	if not asset or asset == "" then
+		return nil
+	end
+	local audio = new("AudioPlayer", { Name = name, Asset = asset, Looping = true, Volume = 0 }, world)
+	new("Wire", { SourceInstance = audio, TargetInstance = audioOut }, audio)
+	audio:Play()
+	return audio
+end
+local engineSound = loopingSound("Engine", Config.Sounds.Engine)
+local stormSound = loopingSound("StormWind", Config.Sounds.Storm)
 
 ---------------------------------------------------------------------------
 -- HUD
 ---------------------------------------------------------------------------
 
+-- Full-screen layer under the HUD. It ignores device safe areas so its coordinates
+-- match the camera's: it holds the steering pad and the labels pinned to the world.
+local fullGui = new("ScreenGui", {
+	Name = "FlightWorldLayer",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.None,
+	DisplayOrder = 0,
+}, player:WaitForChild("PlayerGui"))
+
 local gui = new("ScreenGui", {
 	Name = "FlightHud",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
+	DisplayOrder = 1,
 }, player:WaitForChild("PlayerGui"))
+
+-- The HUD is laid out in pixels for a desktop window; shrink it on short screens.
+local hudScale = new("UIScale", {}, gui)
+local function fitHud()
+	hudScale.Scale = math.clamp(workspace.CurrentCamera.ViewportSize.Y / 450, 0.75, 1)
+end
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitHud)
+fitHud()
 
 local steerPad = new("TextButton", {
 	Name = "SteerPad",
@@ -105,7 +170,7 @@ local steerPad = new("TextButton", {
 	Text = "",
 	AutoButtonColor = false,
 	ZIndex = 1,
-}, gui)
+}, fullGui)
 
 local stickRing = new("Frame", {
 	Size = UDim2.fromOffset(STICK_RADIUS * 2, STICK_RADIUS * 2),
@@ -113,8 +178,8 @@ local stickRing = new("Frame", {
 	BackgroundColor3 = Color3.new(1, 1, 1),
 	BackgroundTransparency = 0.85,
 	Visible = false,
-	ZIndex = 2,
-}, gui)
+	ZIndex = 3,
+}, fullGui)
 new("UICorner", { CornerRadius = UDim.new(1, 0) }, stickRing)
 local stickKnob = new("Frame", {
 	Size = UDim2.fromOffset(44, 44),
@@ -125,6 +190,42 @@ local stickKnob = new("Frame", {
 	ZIndex = 3,
 }, stickRing)
 new("UICorner", { CornerRadius = UDim.new(1, 0) }, stickKnob)
+
+-- Labels pinned to points in the world. They live in the HUD and are moved every
+-- frame, rather than being BillboardGuis.
+local worldLabels = {}
+local function worldLabel(position, maxDistance, color)
+	local entry = {
+		position = position,
+		maxDistance = maxDistance,
+		label = new("TextLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(150, 44),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			TextColor3 = color,
+			TextStrokeTransparency = 0.4,
+			Text = "",
+			Visible = false,
+			ZIndex = 2,
+		}, fullGui),
+	}
+	table.insert(worldLabels, entry)
+	return entry
+end
+
+local function removeWorldLabel(entry)
+	entry.label:Destroy()
+	local index = table.find(worldLabels, entry)
+	if index then
+		table.remove(worldLabels, index)
+	end
+end
+
+for _, strip in Config.Strips do
+	markers[strip.Name] = worldLabel(strip.Center + Vector3.new(0, 70, 0), math.huge, Color3.new(1, 1, 1)).label
+end
 
 local function button(name, text, position, size, color)
 	local b = new("TextButton", {
@@ -187,12 +288,17 @@ local function readout(yOffset, size)
 end
 local targetText = readout(82, 16)
 local warnText = readout(106, 18)
-local messageText = readout(134, 18)
+local approachText = readout(130, 18)
+local messageText = readout(156, 18)
+messageText.Size = UDim2.fromOffset(560, 48)
+messageText.TextWrapped = true
+messageText.TextYAlignment = Enum.TextYAlignment.Top
 
 local statusText = new("TextLabel", {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -16, 0, 56),
-	Size = UDim2.fromOffset(240, 70),
+	Size = UDim2.fromOffset(300, 120),
+	TextWrapped = true,
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
 	TextSize = 16,
@@ -236,7 +342,7 @@ local function mapDisc(center, radius, color, transparency)
 	return disc
 end
 
-mapDisc(Config.Storm.Center, Config.Storm.Radius, Color3.fromRGB(130, 130, 150), 0.3)
+local stormDiscs = {} -- rebuilt for each mission
 for _, strip in Config.Strips do
 	new("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -267,7 +373,7 @@ local mapPlane = new("TextLabel", {
 local resultPanel = new("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.42),
-	Size = UDim2.fromOffset(380, 190),
+	Size = UDim2.fromOffset(440, 230),
 	BackgroundColor3 = Color3.fromRGB(20, 25, 35),
 	BackgroundTransparency = 0.1,
 	Font = Enum.Font.GothamBold,
@@ -303,8 +409,9 @@ steerPad.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
 		dragInput = input
 		dragOrigin = Vector2.new(input.Position.X, input.Position.Y)
-		local inset = GuiService:GetGuiInset()
-		stickRing.Position = UDim2.fromOffset(dragOrigin.X + inset.X, dragOrigin.Y + inset.Y)
+		-- Input positions share a coordinate space with AbsolutePosition.
+		local origin = steerPad.AbsolutePosition
+		stickRing.Position = UDim2.fromOffset(dragOrigin.X - origin.X, dragOrigin.Y - origin.Y)
 		stickKnob.Position = UDim2.fromScale(0.5, 0.5)
 		stickRing.Visible = true
 	end
@@ -355,10 +462,104 @@ end
 -- Mission
 ---------------------------------------------------------------------------
 
-local state = FlightModel.new(Config)
-local mission = { phase = "outbound", cargo = 0, elapsed = 0, rough = 0, started = false, done = false }
+local seedRandom = Random.new()
+local weather, state, mission
 local coins = 0
 local messageUntil = 0
+
+local function animalNames()
+	local names = {}
+	for _, animal in mission.animals do
+		table.insert(names, animal.Name)
+	end
+	if #names == 1 then
+		return names[1]
+	end
+	return table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
+end
+
+-- Puts the mission's animals in crates beside a runway, or clears them when aboard.
+local crateLabels = {}
+local function placeCrates(stripName)
+	for _, entry in crateLabels do
+		removeWorldLabel(entry)
+	end
+	table.clear(crateLabels)
+	crateFolder:ClearAllChildren()
+	local strip = stripName and stripsByName[stripName]
+	if not strip then
+		return
+	end
+	local fwd = FlightModel.forward(strip.Yaw)
+	local side = FlightModel.right(strip.Yaw)
+	for index, animal in mission.animals do
+		local offset = side * (strip.Width / 2 + 14) + fwd * ((index - (#mission.animals + 1) / 2) * 12)
+		local crate = new("Part", {
+			Name = animal.Name,
+			Size = Vector3.new(6, 6, 6),
+			CFrame = CFrame.new(strip.Center + offset + Vector3.new(0, 5, 0)) * CFrame.Angles(0, strip.Yaw, 0),
+			Color = Color3.fromRGB(200, 160, 90),
+			Material = Enum.Material.WoodPlanks,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+		}, crateFolder)
+		-- Staggered heights keep the names apart when the crates are seen end on.
+		local entry = worldLabel(crate.Position + Vector3.new(0, 4 + index * 5, 0), 700, Color3.fromRGB(255, 235, 190))
+		entry.label.TextSize = 14
+		entry.label.Text = string.format("%s the %s", animal.Name, animal.Kind)
+		table.insert(crateLabels, entry)
+	end
+end
+
+-- Rolls a fresh mission: weather, plane back at Home, and which animals need a lift.
+-- The DebugSeed player attribute forces the roll, for tests.
+local function newMission()
+	local seed = player:GetAttribute("DebugSeed") or seedRandom:NextInteger(1, 1000000)
+	local rng = Random.new(seed)
+	weather = FlightModel.rollWeather(Config, rng)
+	state = FlightModel.new(Config, weather)
+	local pool = table.clone(Config.Animals)
+	local animals = {}
+	for _ = 1, math.min(Config.CargoCount, #pool) do
+		table.insert(animals, table.remove(pool, rng:NextInteger(1, #pool)))
+	end
+	mission = { phase = "outbound", animals = animals, cargo = 0, elapsed = 0, rough = 0, started = false, done = false }
+	player:SetAttribute("WeatherSeed", seed)
+
+	stormFolder:ClearAllChildren()
+	for _, disc in stormDiscs do
+		disc:Destroy()
+	end
+	table.clear(stormDiscs)
+	for _, cell in weather.cells do
+		new("Part", {
+			Name = "Cell",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(400, cell.Radius * 2, cell.Radius * 2),
+			CFrame = CFrame.new(cell.Center + Vector3.new(0, 200, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+			Color = Color3.fromRGB(50, 50, 60),
+			Material = Enum.Material.SmoothPlastic,
+			Transparency = 0.5,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CastShadow = false,
+		}, stormFolder)
+		local disc = mapDisc(cell.Center, cell.Radius, Color3.fromRGB(105, 110, 130), 0)
+		disc.ZIndex = 4
+		table.insert(stormDiscs, disc)
+	end
+	for _, streak in streaks do
+		streak.pos = nil
+	end
+	placeCrates("Remote")
+end
+newMission()
+
+local function timeBonus()
+	return math.clamp(math.floor(Config.TimeBonusPar - mission.elapsed), 0, Config.TimeBonusMax)
+end
 
 local function say(text, seconds)
 	messageText.Text = text
@@ -377,14 +578,14 @@ local function doAction()
 		return
 	end
 	if mission.done then
-		state = FlightModel.new(Config)
-		mission = { phase = "outbound", cargo = 0, elapsed = 0, rough = 0, started = false, done = false }
+		newMission()
 		resultPanel.Visible = false
-		say("New mission: fly to Remote and bring the animals home.", 5)
+		say(string.format("New mission. %s are waiting at Remote.", animalNames()), 6)
 	elseif state.strip == "Remote" and mission.phase == "outbound" then
-		mission.cargo = Config.CargoCount
+		mission.cargo = #mission.animals
 		mission.phase = "return"
-		say(string.format("%d animals loaded. Fly them home.", mission.cargo), 5)
+		placeCrates(nil)
+		say(string.format("%s are aboard. Fly them home: it is a headwind all the way.", animalNames()), 6)
 	elseif FlightModel.takeoff(state) then
 		mission.started = true
 	end
@@ -395,25 +596,34 @@ player:GetAttributeChangedSignal("DebugAct"):Connect(doAction)
 
 local function handleEvent(event)
 	if event.name == "captured" then
+		-- Tell the flight model where the plane goes next, so it parks facing that way.
+		local onward = if event.strip == "Remote" or mission.phase == "return" then "Home" else "Remote"
+		state.destination = stripsByName[onward].Center
 		say(if event.smooth then "On the path. Landing assist has it." else "Off the path. Landing assist has it, but it will be rough.", 4)
 	elseif event.name == "landed" then
+		local touchdown = "Smooth landing."
 		if not event.smooth then
 			mission.rough += 1
-			say(string.format("Rough landing: -%d coins. The animals are fine.", Config.RoughLandingPenalty), 5)
-		else
-			say("Smooth landing.", 3)
+			touchdown = string.format("Rough landing: -%d coins.", Config.RoughLandingPenalty)
 		end
 		if event.strip == "Home" and mission.phase == "return" then
-			local bonus = math.clamp(math.floor(Config.TimeBonusPar - mission.elapsed), 0, Config.TimeBonusMax)
+			local bonus = timeBonus()
 			local penalty = mission.rough * Config.RoughLandingPenalty
 			local payout = math.max(0, Config.BasePayout + bonus - penalty)
-			finish("Rescue complete", payout, string.format("%d animals home. Time bonus %d, rough landings -%d.", mission.cargo, bonus, penalty))
+			placeCrates("Home")
+			say(touchdown, 4)
+			finish("Rescue complete", payout, string.format("%s are home.\nTime bonus %d, rough landings -%d.", animalNames(), bonus, penalty))
+		elseif event.strip == "Remote" and mission.phase == "outbound" then
+			say(touchdown .. " The animals are waiting: load them.", 6)
+		else
+			say(string.format("%s Refuelling at %s. Take off when the tank is full.", touchdown, event.strip), 6)
 		end
 	elseif event.name == "fuelOut" then
 		say(string.format("Out of fuel. Gliding to %s.", event.strip), 6)
 	elseif event.name == "glidedIn" then
 		if mission.cargo > 0 then
-			finish((if event.strip == "Home" then "Out of fuel: glided home" else "Diverted: out of fuel"), Config.FuelOutPayoutWithCargo, string.format("The animals are safe at %s. Reduced payout.", event.strip))
+			placeCrates(event.strip)
+			finish((if event.strip == "Home" then "Out of fuel: glided home" else "Diverted: out of fuel"), Config.FuelOutPayoutWithCargo, string.format("%s are safe at %s.\nReduced payout.", animalNames(), event.strip))
 		else
 			finish((if event.strip == "Home" then "Out of fuel: glided home" else "Diverted: out of fuel"), Config.FuelOutPayoutEmpty, string.format("You glided in to %s before reaching the animals.", event.strip))
 		end
@@ -438,15 +648,15 @@ local function updateHud(input)
 	local target = stripsByName[if mission.phase == "outbound" then "Remote" else "Home"]
 	local toTarget = target.Center - state.pos
 	local distance = FlightModel.flatDistance(target.Center, state.pos)
-	local closing = if distance > 1 then state.vel:Dot(Vector3.new(toTarget.X, 0, toTarget.Z).Unit) else 0
-	local eta = distance / (if closing > 20 then closing else Config.CruiseSpeed)
+	-- Time to the target at cruise speed, allowing for the wind along that line.
+	local windAlong = if distance > 1 then weather.wind:Dot(Vector3.new(toTarget.X, 0, toTarget.Z).Unit) else 0
+	local eta = distance / math.max(20, Config.CruiseSpeed + windAlong)
 	targetText.Text = string.format("%s: %d studs, about %d s", target.Name:upper(), distance, eta)
 
 	if state.mode == "flying" then
-		local burn = (if state.boosting then Config.BoostBurn else 1) * (if state.inStorm then Config.Storm.BurnFactor else 1)
-		local endurance = state.fuel / burn
+		local endurance = state.fuel -- seconds at cruise in clear air, like the estimate
 		if state.inStorm then
-			warnText.Text = "IN THE STORM: slower, and burning fuel twice as fast"
+			warnText.Text = string.format("IN THE STORM: slower, and burning fuel %s times as fast", tostring(Config.Storm.BurnFactor))
 			warnText.TextColor3 = Color3.fromRGB(255, 200, 90)
 		elseif eta > endurance then
 			local nearest = FlightModel.nearestStrip(Config, state.pos)
@@ -462,16 +672,56 @@ local function updateHud(input)
 		warnText.Text = ""
 	end
 
+	local approach = if state.mode == "flying" then FlightModel.approach(state, Config, 1500) else nil
+	if not approach then
+		approachText.Text = ""
+		lightGates(nil)
+	elseif state.pos.Y > Config.CaptureMaxAlt then
+		approachText.Text = string.format("%s approach: too high to land, descend", approach.strip.Name)
+		approachText.TextColor3 = Color3.fromRGB(255, 200, 90)
+		lightGates(nil)
+	elseif approach.aligned then
+		approachText.Text = string.format("%s approach: LINED UP", approach.strip.Name)
+		approachText.TextColor3 = Color3.fromRGB(120, 240, 140)
+		lightGates(gateSets[approach.strip.Name][approach.sign])
+	else
+		local hint
+		if math.abs(approach.lateral) >= Config.SmoothHalfWidth then
+			hint = if approach.lateral > 0 then "the path is to your left" else "the path is to your right"
+		else
+			hint = if approach.angle > 0 then "turn right to face the runway" else "turn left to face the runway"
+		end
+		approachText.Text = string.format("%s approach: %s", approach.strip.Name, hint)
+		approachText.TextColor3 = Color3.fromRGB(255, 200, 90)
+		lightGates(nil)
+	end
+
 	if os.clock() > messageUntil then
 		messageText.Text = ""
 	end
 
-	statusText.Text = string.format("Coins %d\nAnimals aboard %d\nWind %d from the %s", coins, mission.cargo, Config.Wind.Magnitude, if Config.Wind.Z < 0 then "home side" else "remote side")
+	statusText.Text = string.format(
+		"Coins %d\nTime %d s, bonus %d\nHeadwind home %d\n%s",
+		coins,
+		mission.elapsed,
+		timeBonus(),
+		-weather.wind.Z,
+		if mission.done then "" elseif mission.cargo > 0 then "Aboard: " .. animalNames() elseif mission.phase == "outbound" then "Waiting: " .. animalNames() else ""
+	)
 
 	for name, label in markers do
 		local strip = stripsByName[name]
 		label.Text = string.format("%s\n%d", name, FlightModel.flatDistance(strip.Center, state.pos))
 		label.TextColor3 = if strip == target then Color3.fromRGB(255, 220, 80) else Color3.new(1, 1, 1)
+	end
+
+	for _, entry in worldLabels do
+		local point, onScreen = camera:WorldToViewportPoint(entry.position)
+		local visible = onScreen and (entry.position - camera.CFrame.Position).Magnitude < entry.maxDistance
+		entry.label.Visible = visible
+		if visible then
+			entry.label.Position = UDim2.fromOffset(point.X, point.Y)
+		end
 	end
 
 	mapPlane.Position = mapPoint(state.pos)
@@ -489,6 +739,48 @@ local function updateHud(input)
 		actButton.Text = "Load animals"
 	else
 		actButton.Text = "Take off"
+	end
+end
+
+local streakRandom = Random.new()
+local function updateStreaks(dt)
+	local flying = state.mode == "flying"
+	local airVel = if flying then state.vel - weather.wind else state.vel
+	local speed = airVel.Magnitude
+	if state.mode == "parked" or speed < 30 then
+		for _, streak in streaks do
+			streak.part.Transparency = 1
+			streak.pos = nil
+		end
+		return
+	end
+	local dir = airVel.Unit
+	local side = dir:Cross(Vector3.yAxis).Unit
+	local drift = if flying then weather.wind * dt else Vector3.zero
+	for _, streak in streaks do
+		local rel = if streak.pos then streak.pos + drift - state.pos else nil
+		if not rel or rel:Dot(dir) < -60 or rel.Magnitude > 280 then
+			rel = dir * streakRandom:NextNumber(if rel then 180 else 40, 260)
+				+ side * streakRandom:NextNumber(-80, 80)
+				+ Vector3.new(0, streakRandom:NextNumber(-30, 40), 0)
+		end
+		streak.pos = state.pos + rel
+		streak.part.Size = Vector3.new(0.25, 0.25, 3 + speed * 0.1)
+		streak.part.CFrame = CFrame.lookAt(streak.pos, streak.pos + dir)
+		streak.part.Transparency = if state.boosting then 0.3 else 0.65
+	end
+end
+
+local function updateSound(dt)
+	local blend = math.min(1, 3 * dt)
+	if engineSound then
+		local volume = if state.mode == "gliding" then 0 elseif state.mode == "parked" then 0.15 else 0.4
+		engineSound.Volume += (volume - engineSound.Volume) * blend
+		engineSound.PlaybackSpeed = 0.7 + 0.5 * state.speed / Config.CruiseSpeed
+	end
+	if stormSound then
+		local volume = if state.inStorm then 0.6 elseif state.mode == "gliding" then 0.25 else 0
+		stormSound.Volume += (volume - stormSound.Volume) * blend
 	end
 end
 
@@ -512,6 +804,8 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 	for _, entry in planeParts do
 		entry.part.CFrame = planeCFrame * entry.offset
 	end
+	updateStreaks(dt)
+	updateSound(dt)
 
 	camYaw += FlightModel.angleDiff(state.yaw, camYaw) * math.min(1, 4 * dt)
 	local back = FlightModel.forward(camYaw)
@@ -539,4 +833,4 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 	end
 end)
 
-say("Take off, fly to Remote, load the animals and bring them home.", 8)
+say(string.format("%s are waiting at Remote. Take off and bring them home.", animalNames()), 8)

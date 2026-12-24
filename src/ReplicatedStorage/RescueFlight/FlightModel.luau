@@ -37,7 +37,42 @@ FlightModel.angleDiff = angleDiff
 FlightModel.yawOf = yawOf
 FlightModel.flatDistance = flatDistance
 
-function FlightModel.new(cfg)
+function FlightModel.calmWeather()
+	return { wind = Vector3.zero, cells = {} }
+end
+
+-- Rolls one mission's weather: a storm front of overlapping cells running west to
+-- east across the route, and a wind that is a headwind on the way home.
+function FlightModel.rollWeather(cfg, rng)
+	local w = cfg.Weather
+	local cells = {}
+	local x = rng:NextNumber(w.WestEndMin, w.WestEndMax)
+	local z = rng:NextNumber(w.FrontZMin, w.FrontZMax)
+	for _ = 1, w.CellCount do
+		table.insert(cells, {
+			Center = Vector3.new(x, 0, z + rng:NextNumber(-w.ZJitter, w.ZJitter)),
+			Radius = w.CellRadius,
+		})
+		x += rng:NextNumber(w.SpacingMin, w.SpacingMax)
+	end
+	local wind = Vector3.new(
+		rng:NextNumber(-w.CrosswindMax, w.CrosswindMax),
+		0,
+		-rng:NextNumber(w.HeadwindMin, w.HeadwindMax)
+	)
+	return { wind = wind, cells = cells }
+end
+
+function FlightModel.inStorm(weather, pos)
+	for _, cell in weather.cells do
+		if flatDistance(pos, cell.Center) < cell.Radius then
+			return true
+		end
+	end
+	return false
+end
+
+function FlightModel.new(cfg, weather)
 	local home = cfg.Strips[1]
 	local start = home.Center - forward(home.Yaw) * (home.Length / 4)
 	local pos = Vector3.new(start.X, cfg.GroundY, start.Z)
@@ -55,6 +90,7 @@ function FlightModel.new(cfg)
 		parkPos = pos,
 		parkYaw = home.Yaw,
 		vel = Vector3.zero,
+		weather = weather or FlightModel.calmWeather(),
 		inStorm = false,
 		boosting = false,
 		captureLock = 0,
@@ -83,6 +119,45 @@ function FlightModel.takeoff(s)
 	return true
 end
 
+-- How the plane sits relative to one end of a runway. `along` is negative before the
+-- threshold. `lateral` is positive when the plane is to the right of the approach
+-- path. `angle` is positive when the nose points left of the runway heading.
+local function approachTo(s, strip, sign)
+	local fwd = forward(strip.Yaw) * sign
+	local side = right(strip.Yaw) * sign
+	local threshold = strip.Center - fwd * (strip.Length / 2)
+	local rel = s.pos - threshold
+	local landingYaw = yawOf(fwd)
+	return {
+		strip = strip,
+		sign = sign,
+		fwd = fwd,
+		side = side,
+		yaw = landingYaw,
+		along = rel:Dot(fwd),
+		lateral = rel:Dot(side),
+		angle = angleDiff(s.yaw, landingYaw),
+	}
+end
+
+-- The runway end the plane is flying an approach to, if any: within `range` of the
+-- threshold, roughly in front of it and roughly facing it. `aligned` means a capture
+-- from here would count as a smooth landing.
+function FlightModel.approach(s, cfg, range)
+	local best = nil
+	for _, strip in cfg.Strips do
+		for _, sign in { 1, -1 } do
+			local a = approachTo(s, strip, sign)
+			local onApproach = a.along > -range and a.along < 0 and math.abs(a.lateral) < 300 and math.abs(a.angle) < math.rad(70)
+			if onApproach and (not best or a.along > best.along) then
+				a.aligned = math.abs(a.lateral) < cfg.SmoothHalfWidth and math.abs(a.angle) < cfg.SmoothMaxAngle
+				best = a
+			end
+		end
+	end
+	return best
+end
+
 -- Looks for a runway whose approach funnel the plane is inside and lined up with.
 local function findCapture(s, cfg)
 	if s.pos.Y > cfg.CaptureMaxAlt then
@@ -90,14 +165,11 @@ local function findCapture(s, cfg)
 	end
 	for _, strip in cfg.Strips do
 		for _, sign in { 1, -1 } do
-			local fwd = forward(strip.Yaw) * sign
-			local side = right(strip.Yaw) * sign
-			local threshold = strip.Center - fwd * (strip.Length / 2)
-			local rel = s.pos - threshold
-			local along = rel:Dot(fwd)
-			local lateral = math.abs(rel:Dot(side))
-			local landingYaw = yawOf(fwd)
-			local angle = math.abs(angleDiff(s.yaw, landingYaw))
+			local a = approachTo(s, strip, sign)
+			local fwd, side, landingYaw = a.fwd, a.side, a.yaw
+			local along = a.along
+			local lateral = math.abs(a.lateral)
+			local angle = math.abs(a.angle)
 			if along > -cfg.CaptureDistance and along < 0 and lateral < cfg.CaptureHalfWidth and angle < cfg.CaptureMaxAngle then
 				local stop = strip.Center + fwd * (strip.Length / 4)
 				stop = Vector3.new(stop.X, cfg.GroundY, stop.Z)
@@ -148,7 +220,7 @@ end
 
 local function stepFlying(s, input, dt, cfg)
 	local storm = cfg.Storm
-	s.inStorm = flatDistance(s.pos, storm.Center) < storm.Radius
+	s.inStorm = FlightModel.inStorm(s.weather, s.pos)
 	s.boosting = input.boost and s.fuel > 0
 
 	local targetSpeed = if s.boosting then cfg.BoostSpeed else cfg.CruiseSpeed
@@ -163,7 +235,7 @@ local function stepFlying(s, input, dt, cfg)
 	s.roll = -s.turn * math.rad(40)
 	s.pitch = approach(s.pitch, s.climb / cfg.ClimbRate * math.rad(15), 5, dt)
 
-	s.vel = forward(s.yaw) * s.speed + cfg.Wind
+	s.vel = forward(s.yaw) * s.speed + s.weather.wind
 	local p = s.pos + s.vel * dt
 	local y = math.clamp(s.pos.Y + s.climb * dt, cfg.MinAlt, cfg.MaxAlt)
 	s.pos = Vector3.new(p.X, y, p.Z)
@@ -191,6 +263,7 @@ local function stepFlying(s, input, dt, cfg)
 		s.fuel = 0
 		s.mode = "gliding"
 		s.boosting = false
+		s.inStorm = false
 		s.glideStrip = FlightModel.nearestStrip(cfg, s.pos)
 		table.insert(s.events, { name = "fuelOut", strip = s.glideStrip.Name })
 	end
@@ -218,7 +291,10 @@ local function stepLanding(s, dt, cfg)
 		s.mode = "parked"
 		s.strip = land.strip
 		s.parkPos = s.pos
-		s.parkYaw = land.yaw + math.pi -- turn round, ready to leave the way it came
+		-- Park facing whichever way along the runway leads on to the next stop
+		-- (s.destination, set by the mission). With none, turn round.
+		local onward = s.destination ~= nil and (s.destination - s.pos):Dot(land.fwd) > 0
+		s.parkYaw = if onward then land.yaw else land.yaw + math.pi
 		table.insert(s.events, { name = "landed", strip = land.strip, smooth = land.smooth })
 		s.land = nil
 	end

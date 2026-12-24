@@ -14,17 +14,29 @@ local Config = {
 	GlideSpeed = 60,
 
 	-- Fuel
-	FuelCapacity = 66,
+	FuelCapacity = 70,
 	BoostBurn = 2.2, -- fuel per second while boosting (cruise is 1)
 	RefuelRate = 30,
 
-	-- Weather
-	Wind = Vector3.new(6, 0, -10), -- tailwind outbound, headwind home
+	-- Weather. Each mission rolls a storm front: a row of overlapping cells across the
+	-- route, thin where two cells meet. The wind is a tailwind outbound, a headwind home.
 	Storm = {
-		Center = Vector3.new(250, 0, -1800),
-		Radius = 550,
-		SpeedFactor = 0.65,
-		BurnFactor = 2,
+		SpeedFactor = 0.8,
+		BurnFactor = 2.5,
+	},
+	Weather = {
+		CellCount = 5,
+		CellRadius = 400,
+		SpacingMin = 560, -- between cell centres; under 800 leaves a neck, not a gap
+		SpacingMax = 860,
+		WestEndMin = -700, -- x of the westernmost cell centre
+		WestEndMax = -300,
+		FrontZMin = -2300,
+		FrontZMax = -1950,
+		ZJitter = 120,
+		HeadwindMin = 14, -- on the way home
+		HeadwindMax = 18,
+		CrosswindMax = 6,
 	},
 
 	-- Landing assist
@@ -39,17 +51,35 @@ local Config = {
 	-- Payout
 	BasePayout = 100,
 	RoughLandingPenalty = 20,
-	TimeBonusMax = 50,
-	TimeBonusPar = 150, -- seconds; the bonus shrinks to zero at this time
+	TimeBonusMax = 80,
+	TimeBonusPar = 180, -- seconds; the bonus shrinks to zero at this time
 	FuelOutPayoutWithCargo = 40,
 	FuelOutPayoutEmpty = 10,
 	CargoCount = 3,
+	Animals = {
+		{ Name = "Biscuit", Kind = "beagle" },
+		{ Name = "Pepper", Kind = "tabby cat" },
+		{ Name = "Clover", Kind = "rabbit" },
+		{ Name = "Moose", Kind = "labrador" },
+		{ Name = "Juniper", Kind = "kitten" },
+		{ Name = "Scout", Kind = "collie" },
+		{ Name = "Olive", Kind = "terrier" },
+		{ Name = "Smokey", Kind = "grey cat" },
+		{ Name = "Hazel", Kind = "spaniel" },
+		{ Name = "Tucker", Kind = "puppy" },
+	},
+
+	-- Sound. Placeholder Creator Store audio; an empty id leaves that sound out.
+	Sounds = {
+		Engine = "rbxassetid://8907185231",
+		Storm = "rbxassetid://9125742262",
+	},
 
 	-- Map. Yaw 0 faces -Z; the first strip is home.
 	Strips = {
 		{ Name = "Home", Label = "H", Center = Vector3.new(0, 0, 0), Yaw = 0, Length = 400, Width = 60 },
 		{ Name = "Remote", Label = "R", Center = Vector3.new(600, 0, -3600), Yaw = math.rad(25), Length = 400, Width = 60 },
-		{ Name = "Diversion", Label = "D", Center = Vector3.new(-1100, 0, -1500), Yaw = math.rad(90), Length = 400, Width = 60 },
+		{ Name = "Diversion", Label = "D", Center = Vector3.new(-1100, 0, -1500), Yaw = math.rad(30), Length = 400, Width = 60 },
 	},
 	MapBounds = { MinX = -1900, MaxX = 1900, MinZ = -4300, MaxZ = 700 },
 }

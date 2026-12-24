@@ -111,7 +111,7 @@ for _, strip in Config.Strips do
 				{ Vector3.new(3, 70, 3), CFrame.new(-60, 0, 0) },
 			}
 			for _, bar in bars do
-				part(folder, {
+				local gate = part(folder, {
 					Name = "Gate",
 					Size = bar[1],
 					CFrame = frame * bar[2],
@@ -119,21 +119,70 @@ for _, strip in Config.Strips do
 					Material = Enum.Material.Neon,
 					Transparency = 0.2,
 				})
+				gate:SetAttribute("End", sign) -- which runway end this gate leads to
 			end
 		end
 	end
 	task.wait()
 end
 
--- Storm cell
-part(root, {
-	Name = "Storm",
-	Shape = Enum.PartType.Cylinder,
-	Size = Vector3.new(400, Config.Storm.Radius * 2, Config.Storm.Radius * 2),
-	CFrame = CFrame.new(Config.Storm.Center + Vector3.new(0, 200, 0)) * CFrame.Angles(0, 0, math.pi / 2),
-	Color = Color3.fromRGB(50, 50, 60),
-	Transparency = 0.5,
-})
+-- Scenery that gives a sense of speed: whitecaps on the sea, low rocks, clouds
+-- overhead. The storm is not built here: the client rolls one for each mission.
+local scenery = Instance.new("Folder")
+scenery.Name = "Scenery"
+scenery.Parent = root
+local rng = Random.new(7)
+local bounds = Config.MapBounds
+
+local function scatter()
+	return Vector3.new(rng:NextNumber(bounds.MinX - 500, bounds.MaxX + 500), 0, rng:NextNumber(bounds.MinZ - 300, bounds.MaxZ + 300))
+end
+
+local function clearOfStrips(pos, margin)
+	for _, strip in Config.Strips do
+		if (pos - strip.Center).Magnitude < margin then
+			return false
+		end
+	end
+	return true
+end
+
+for index = 1, 320 do
+	local pos = scatter()
+	if clearOfStrips(pos, 370) then
+		part(scenery, {
+			Name = "Whitecap",
+			Size = Vector3.new(rng:NextNumber(18, 60), 0.3, rng:NextNumber(3, 6)),
+			CFrame = CFrame.new(pos + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, rng:NextNumber(-0.4, 0.4), 0),
+			Color = Color3.fromRGB(205, 220, 232),
+		})
+	end
+	if index % 80 == 0 then
+		task.wait()
+	end
+end
+for _ = 1, 45 do
+	local pos = scatter()
+	if clearOfStrips(pos, 520) then
+		local width = rng:NextNumber(30, 90)
+		local height = rng:NextNumber(6, 18) -- kept below the lowest flying height
+		part(scenery, {
+			Name = "Rock",
+			Size = Vector3.new(width, height, width * rng:NextNumber(0.6, 1.2)),
+			CFrame = CFrame.new(pos + Vector3.new(0, height / 2 - 1, 0)) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+			Color = Color3.fromRGB(105, 105, 100),
+		})
+	end
+end
+for _ = 1, 45 do
+	part(scenery, {
+		Name = "Cloud", -- above the highest flying height
+		Size = Vector3.new(rng:NextNumber(140, 280), rng:NextNumber(14, 26), rng:NextNumber(90, 170)),
+		Position = scatter() + Vector3.new(0, rng:NextNumber(330, 420), 0),
+		Color = Color3.new(1, 1, 1),
+		Transparency = 0.35,
+	})
+end
 
 root.Parent = workspace
 
