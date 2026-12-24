@@ -105,14 +105,18 @@ local function islandHeight(island, x, z)
 	local mown = false
 	if strip then
 		-- Flat beside the runway and under both approaches.
-		local lateral = math.abs(dx * right(strip.Yaw).X + dz * right(strip.Yaw).Z)
-		hills *= smooth((lateral - 95) / 130)
-		-- Dry land right out to both ends of the runway, whatever the coastline does.
+		local side = dx * right(strip.Yaw).X + dz * right(strip.Yaw).Z
+		local lateral = math.abs(side)
 		local along = math.abs(dx * forward(strip.Yaw).X + dz * forward(strip.Yaw).Z)
-		local apron = smooth((strip.Length / 2 + 70 - along) / 50) * smooth((85 - lateral) / 40)
+		-- The airfield's apron and buildings (studio/build_airports.luau) stand on the
+		-- right of the strip, beside its middle: the level ground reaches further there.
+		local airfield = if side > 0 then 70 * smooth((150 - along) / 50) else 0
+		hills *= smooth((lateral - 95 - airfield) / 130)
+		-- Dry land right out to both ends of the runway, whatever the coastline does.
+		local apron = smooth((strip.Length / 2 + 70 - along) / 50) * smooth((85 + airfield - lateral) / 40)
 		height = math.max(height, SEA_FLOOR + (PAD - SEA_FLOOR) * apron)
 		inland = math.max(inland, apron)
-		mown = lateral < 90 and along < strip.Length / 2 + 60
+		mown = (lateral < 90 and along < strip.Length / 2 + 60) or (side > 0 and side < 140 and along < 100)
 	end
 	return height + hills, inland, mown
 end

@@ -14,6 +14,7 @@ local Config = require(shared:WaitForChild("Config"))
 local FlightModel = require(shared:WaitForChild("FlightModel"))
 local Requests = require(shared:WaitForChild("Requests"))
 local Logbook = require(shared:WaitForChild("Logbook"))
+local PlaneModels = require(shared:WaitForChild("PlaneModels"))
 
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("FlightContext")
 local steerAction = context:WaitForChild("Steer")
@@ -43,45 +44,18 @@ local function town(name)
 end
 
 ---------------------------------------------------------------------------
--- Plane (grey boxes)
+-- Plane
 ---------------------------------------------------------------------------
 
 local world = new("Folder", { Name = "LocalFlight" }, workspace)
 local planeParts = {}
+local propAngle, propSpeed = 0, 0
 
 -- The plane being flown, one of Config.Planes, and the flight settings with its speeds.
 local plane = Config.Planes[1]
 local flightCfg = setmetatable({}, { __index = Config })
 
-local grey = Color3.fromRGB(190, 190, 195)
-local dark = Color3.fromRGB(90, 90, 100)
-local cream = Color3.fromRGB(232, 226, 210)
-local teal = Color3.fromRGB(40, 130, 140)
--- Each plane as boxes: name, size, offset from the plane's centre, colour.
-local planeShapes = {
-	-- High wing, short cabin.
-	four = {
-		{ "Fuselage", Vector3.new(4, 4, 18), CFrame.new(0, 0, 0), grey },
-		{ "Wing", Vector3.new(32, 0.6, 6), CFrame.new(0, 1.6, -1), grey },
-		{ "Tailplane", Vector3.new(11, 0.5, 3), CFrame.new(0, 0.5, 8), grey },
-		{ "Fin", Vector3.new(0.6, 5, 4), CFrame.new(0, 3.5, 8), dark },
-		{ "Nose", Vector3.new(3, 3, 2), CFrame.new(0, 0, -10), dark },
-	},
-	-- Low wing, longer and wider cabin, a stripe down the side.
-	six = {
-		{ "Fuselage", Vector3.new(5, 4.6, 23), CFrame.new(0, 0, 0), cream },
-		{ "Stripe", Vector3.new(5.2, 0.9, 19), CFrame.new(0, 0.2, 0), teal },
-		{ "Wing", Vector3.new(38, 0.7, 7), CFrame.new(0, -1.7, -1.5), cream },
-		{ "WingTipLeft", Vector3.new(1.2, 0.8, 7), CFrame.new(-19, -1.7, -1.5), teal },
-		{ "WingTipRight", Vector3.new(1.2, 0.8, 7), CFrame.new(19, -1.7, -1.5), teal },
-		{ "Tailplane", Vector3.new(13, 0.5, 3.5), CFrame.new(0, 0.8, 10.5), cream },
-		{ "Fin", Vector3.new(0.7, 6, 5), CFrame.new(0, 4.2, 10), teal },
-		{ "Windscreen", Vector3.new(4.4, 1.6, 5), CFrame.new(0, 2.2, -4), dark },
-		{ "Nose", Vector3.new(3.6, 3.4, 2.5), CFrame.new(0, -0.2, -12.7), dark },
-	},
-}
-
--- Swaps the boxes and the speeds for those of a plane.
+-- Swaps the model and the speeds for those of a plane.
 local function buildPlane(to)
 	plane = to
 	flightCfg.CruiseSpeed = plane.CruiseSpeed
@@ -89,20 +63,7 @@ local function buildPlane(to)
 	for _, entry in planeParts do
 		entry.part:Destroy()
 	end
-	table.clear(planeParts)
-	for _, shape in planeShapes[plane.Key] do
-		local part = new("Part", {
-			Name = shape[1],
-			Size = shape[2],
-			Color = shape[4],
-			Material = Enum.Material.SmoothPlastic,
-			Anchored = true,
-			CanCollide = false,
-			CanQuery = false,
-			CastShadow = false,
-		}, world)
-		table.insert(planeParts, { part = part, offset = shape[3] })
-	end
+	planeParts = PlaneModels.build(plane.Key, world)
 end
 buildPlane(plane)
 
@@ -1316,7 +1277,31 @@ local function say(text, seconds)
 	messageUntil = os.clock() + (seconds or 4)
 end
 
+-- Windsocks built by studio/build_airports.luau: each streams from the top of its
+-- pole, downwind, and droops when the wind is light.
+local windsocks = {}
+for _, strip in Config.Strips do
+	local airfield = greyBox:WaitForChild(strip.Name):FindFirstChild("Airfield")
+	local sock = airfield and airfield:FindFirstChild("Windsock")
+	if sock and sock:GetAttribute("Pivot") then
+		table.insert(windsocks, sock)
+	end
+end
+local function setWindsocks()
+	local wind = weather.wind
+	local strength = math.clamp(wind.Magnitude / 20, 0, 1)
+	local along = if wind.Magnitude > 0.5 then wind.Unit else Vector3.xAxis
+	local droop = math.rad(75 * (1 - strength))
+	for _, sock in windsocks do
+		local pivot = sock:GetAttribute("Pivot")
+		-- A cylinder's axis is its x: point that downwind, tipped down by the droop.
+		local level = CFrame.lookAt(pivot, pivot + along) * CFrame.Angles(0, math.rad(90), 0)
+		sock.CFrame = level * CFrame.Angles(0, 0, -droop) * CFrame.new(sock.Size.X / 2, 0, 0)
+	end
+end
+
 local function drawStorm()
+	setWindsocks()
 	stormFolder:ClearAllChildren()
 	for _, disc in stormDiscs do
 		disc:Destroy()
@@ -2041,9 +2026,22 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 		end
 	end
 
+	-- The propeller turns whenever the plane is moving or has a flight under way, and
+	-- slows to a stop at the board.
+	local running = state.mode ~= "parked" or (mission.phase ~= "board" and not mission.done)
+	propSpeed += ((if running then 1 else 0) - propSpeed) * math.min(1, 2 * dt)
+	propAngle = (propAngle + propSpeed * 28 * dt) % (2 * math.pi)
 	local planeCFrame = FlightModel.cframe(state)
 	for _, entry in planeParts do
-		entry.part.CFrame = planeCFrame * entry.offset
+		if entry.spin then
+			entry.part.CFrame = planeCFrame * entry.offset * CFrame.Angles(0, 0, propAngle)
+			entry.part.Transparency = 0.75 * propSpeed
+		elseif entry.disc then
+			entry.part.CFrame = planeCFrame * entry.offset
+			entry.part.Transparency = 1 - 0.22 * propSpeed
+		else
+			entry.part.CFrame = planeCFrame * entry.offset
+		end
 	end
 	updateStreaks(dt)
 	updateAnimals()
