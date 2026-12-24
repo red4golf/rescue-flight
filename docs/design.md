@@ -1,43 +1,86 @@
-# Rescue Flight — one-page design
+# Rescue Flight — design
 
-Status: design only, written 2026-12-23 and revised the same day after a concept review. Nothing has been built. All numbers are starting proposals to tune in playtests.
+Status: rewritten 2026-12-24 around a new direction: the game is about volunteer pilots moving animals on to a home, not collecting them. Requests, capacity and the reward follow how Angel's Wings Transport actually works, as described by its chief pilot the same day. A grey-box flight prototype exists (see "What is built"). Everything under "Requests", "Capacity" and "Why come back" is design only. All numbers are starting proposals to tune in playtests.
 
-**Pitch:** fly a small plane out to stranded animals, load them, and get them home through weather before the fuel runs out. One to four players, with no chat needed.
+**Pitch:** you are a volunteer pilot. A shelter asks for help, you choose the request, and you fly the animals through weather to someone who is waiting for them. One to four players, with no chat needed.
 
 **Platform:** Roblox. **Audience:** age 16 and up at launch (to be verified, see Open decisions). Computer, tablet and phone are all targets, with keyboard, gamepad and touch controls from the start. Sessions of 10–15 minutes.
 
 ## Core loop
 
-1. Pick a mission from the board at your home airfield.
-2. Fly out to a remote strip.
-3. Land and tap to load the animals.
-4. Fly home, managing fuel and weather.
-5. Get paid, and the rescued animal joins your sanctuary.
+1. Dispatch sends you the open requests that start near your base airfield. Accept one.
+2. Fly to the pickup strip.
+3. Land, meet the animals, and load as many as the plane can carry.
+4. Fly them to the drop-off, managing fuel and weather.
+5. Hand them over, get paid, and the flight goes in your logbook.
 
 A run takes 3–6 minutes. The first one takes under two.
 
+## Requests
+
+A request is the reason for every flight. A shelter sends it to dispatch, and dispatch sends it on to every pilot based near the pickup, and to pilots at airfields along the route in case it needs a relay. In the game it arrives as a card on the board at your base.
+
+- **Who is asking:** a named shelter or rescue.
+- **Which animals:** by name and kind, with the crate size and weight of each, and how each one is coping.
+- **From and to:** a pickup strip and a drop-off strip. The drop-off is a receiving rescue, a foster or an adopter, and is often not your base.
+- **Why:** one of four reasons, each of which changes the flight:
+  - **Overcrowded shelter:** out of space, and a rescue elsewhere has room. The plain case, with no extra pressure.
+  - **Disaster:** flood or wildfire evacuation. Worse weather on the route, and more animals than one load.
+  - **Medical:** the animal needs a vet that the pickup does not have. Time matters more than fuel.
+  - **Adoption:** a family is waiting at the drop-off. Calm weather, and the warmest hand-over.
+- **What it pays.**
+
+Two or three requests are open at once, differing in distance, weather and urgency. Choosing between them is the first decision of every flight. Requests the plane cannot carry in one load, or cannot reach on one tank, are shown, and marked as needing two trips, a larger plane, or a relay with a second pilot.
+
 ## Flying
 
-**The skill is judgement, not stick flying:** which route to take, when to go around a storm or through it, and whether you have the fuel to get home or need to divert.
+**The skill is judgement, not stick flying:** which route to take, when to go around a storm or through it, and whether you have the fuel to get there or need to divert.
 
 - **Controls:** one thumb steers; throttle is automatic, with a boost button that burns extra fuel.
-- **Landing:** line up with a glowing approach path and the plane handles the touchdown. Crosswinds push you off the path, and holding it is the player's job. A rough landing costs coins but never the animals.
-- **Hazards:** storm cells to fly around, icing at altitude, crosswinds on approach, and low fuel.
-- **Running out of fuel:** the plane glides to the nearest strip. The animals are always safe; the mission ends there with a reduced payout. There is no crash.
+- **Landing:** the pilot chooses where to land by pressing Land near a strip, lines up with a glowing approach path, and the plane handles the touchdown. Crosswinds push you off the path, and holding it is the player's job. A rough landing costs coins but never the animals.
+- **Hazards:** a storm front across the route, with thin places to push through; wind that helps one way and hurts the other; icing at altitude; and low fuel.
+- **Running out of fuel:** the plane glides to the nearest strip. The animals are always safe; the flight ends there with a reduced payout. There is no crash.
 - **Fuel is never sold.** It refills free at every strip, so it stays a decision inside the run.
+
+## Capacity
+
+What the plane can carry is a real limit, set by both room and weight, and the main thing a better plane buys.
+
+- **Room:** the starter plane is a four-seater with the back seats out, which fits about two medium dog crates. A large dog fills the space of two; a cat, rabbit or puppy carrier takes half of one.
+- **Weight:** with full tanks the four-seater carries about 600 pounds, and the pilot is part of that. Every animal and crate has a weight on the request card.
+- **Fuel against load:** taking on less fuel lets the plane lift more. A heavy load on a long route means choosing between a fuel stop, a second trip, and a lighter tank with less margin for weather. This is the loading decision, made on the ground before take-off.
+- **Over capacity:** a request bigger than the plane means a second trip against the clock, or sharing it with another pilot. No request is ever impossible alone.
+
+## The animals
+
+The animals are not cargo. Each one has a temperament, and it changes during the flight.
+
+- **At pickup:** some are scared and hang back from the plane; some are loving and playful and bound straight in.
+- **In the air:** a scared animal settles as the flight goes on, faster on a smooth flight and slower through a storm or after a rough landing. A short line says so: the shaking has stopped, the tail is going.
+- **At the hand-over:** how the animal arrives is part of the result, shown beside the payout and written in the logbook.
+
+Nothing bad ever happens to an animal. A rough flight means a more nervous arrival, never harm.
+
+## Why come back
+
+In order of importance:
+
+1. **Knowing they made it.** This is what brings real pilots back. The hand-over shows who was waiting, and the next time you play, news has arrived: an animal you flew is in its new home, came through surgery, or is safe and has a chance. The receiving rescue sends a line and a picture.
+2. **Logbook.** Every animal you have flown, by name, with where it came from, where it went, why, how it took to the flight, and what became of it.
+3. **Planes.** Five tiers, from the four-seat single to a twin-engine hauler, each with more room, payload and range, which open requests you could not take before. Three ship in version 1.
+4. **Places and weather.** More strips and harder routes open as you fly further.
+5. **Shelter trust.** Fly for one shelter often and it offers you its harder, better-paid requests first.
+6. **Pilot ratings.** Milestones named after real ones, each of which opens a kind of request: longer routes, worse weather, bigger loads. This replaces the earlier "reset for a multiplier" idea.
+
+There is no sanctuary and no collecting. Animals do not stay with the pilot; they go on to a home, and the logbook remembers them.
 
 ## Co-op
 
-- A flight of up to four flies the same mission side by side and shares one payout bonus.
-- Every mission can be finished solo. A player who leaves never blocks the others.
+- A flight of up to four can share one large request, splitting the animals between planes, and shares one payout bonus.
+- A request too long for one tank can be flown as a relay: one pilot carries the animals to a strip along the route and hands them to the next. Dispatch offers each leg to pilots based near it.
+- Every request can be finished solo. A player who leaves never blocks the others.
 - Communication is by map pings and preset callouts.
 - No player can take another player's animals.
-
-## Progression
-
-- **Planes:** five tiers, from a two-seat trainer to a twin-engine hauler, each with more range and crate space. Three ship in version 1.
-- **Sanctuary:** every rescued species appears at your hangar, where other players can see it. There are four rarity tiers, and rare animals only show up on harder routes or in bad weather.
-- **Pilot rank:** a "new certificate" reset that trades coins for a permanent earnings multiplier, reachable by about minute 5 the first time.
 
 ## Money
 
@@ -50,35 +93,59 @@ All direct purchases, with no random items, and nothing that removes a flying de
 
 ## First five minutes
 
-Spawn beside your plane, fly a 60-second rescue with a tailwind, land with full assist, and get enough coins for an immediate upgrade.
+Spawn beside your plane with one request on the board: an adoption, two small animals, a short hop with a tailwind. Land with full assist, hand them over, and see the first logbook entry. The coins are enough for an immediate upgrade.
 
 ## Updates
 
-A new route or species every two weeks, launched as a timed "storm front" event where the whole server flies one large rescue.
+A new route, shelter or kind of animal every two weeks, launched as a timed disaster request where the whole server flies one large evacuation.
 
 ## Discovery
 
-Short vertical videos whose story is the game loop: weakest pilot, worst plane, storm closing in, one last animal on the strip. Each video carries its own promo code so we can see which one brings players in.
+Short vertical videos whose story is the game loop: a shelter out of time, a storm closing in, one last animal on the strip, and the hand-over at the other end. Each video carries its own promo code so we can see which one brings players in.
+
+## What is built
+
+A grey-box prototype, single player, saved in the Studio place file with the scripts in this repository:
+
+- One plane, with steering, boost, fuel, and a glide when the fuel runs out.
+- Three strips: a base, a remote pickup and a diversion strip.
+- A storm front rolled fresh each flight, with wind, and a minimap that shows it.
+- Landing by choice, with approach gates and assisted touchdown.
+- Ten animal models. Three are picked at random each flight, hop aboard, and hop out at the other end.
+- Phone, tablet and desktop layouts.
+- Unit tests for the flight rules.
+
+Not built: the request board, reasons, drop-offs other than base, capacity, the logbook, anything to spend coins on, saving, co-op, and icing. Sounds are placeholders.
+
+## Build order from here
+
+1. **Requests and reasons.** A board with two or three cards, a reason on each, and drop-offs that are not always base. Mostly text and a little routing; changes the feel most for the least work.
+2. **Capacity and temperament.** Room, weight and the fuel trade-off on the starter plane; one request needs a second trip. Animals that arrive scared or playful and settle in flight.
+3. **Logbook, and saving.** Saving needs the place published.
+4. **Later outcomes.**
+5. **A second plane, bought with coins.**
+6. **Co-op.**
 
 ## Version 1 scope
 
-- **In:** one island map with six strips, three planes, twelve species, four hazards, side-by-side co-op, the shop, and saving.
-- **Out for now:** relay missions, loading animals on foot, trading, player-built sanctuaries, night flying, and more maps.
-
-The 2–6 week estimate below assumes these cuts.
+- **In:** one island map with six strips, three planes, twelve kinds of animal, four request reasons, room and weight limits, animal temperaments, four hazards, shared-request co-op, the logbook with later outcomes, the shop, and saving.
+- **Out for now:** loading animals on foot, trading, night flying, and more maps. Relays are undecided (see Open decisions).
 
 ## Risks, in the order to test them
 
-1. **Route and fuel decisions on a phone.** Prototype this alone first, in a grey box with one storm and one diversion strip. If choosing a route isn't fun there, nothing else matters.
-2. **Co-op with strangers and no chat.** Check that pings and callouts are enough, and that sharing a mission feels better than flying alone.
-3. **Animal models:** twelve original species is the largest art job.
-4. **Content depth.** Three planes and twelve species may not last past the first reset; measure how long playtesters take to see everything.
+1. **Route and fuel decisions on a phone.** The prototype suggests this works, but only scripted flights have tested it. It needs flying by hand.
+2. **Do the reasons change how a flight feels,** or are they only text? Test with the board and two reasons before building the rest.
+3. **Is a logbook enough reward** without something to collect? Watch whether playtesters open it unprompted.
+4. **Co-op with strangers and no chat.** Check that pings and callouts are enough, and that sharing a request feels better than flying alone.
+5. **Content depth.** Measure how long playtesters take to see everything.
 
 ## Open decisions
 
+- **Still to ask the chief pilot:** what a real request lists about each animal; typical crate and animal weights; and whether the 600 pounds should be shown to the player as a number or as a simple gauge.
+- **Animals only, or people too:** the game is animals only. Confirm.
 - **Name:** "Rescue Flight" is a working title. Something that states the instruction, like "Fly Animals Home", may do better in search.
 - **Audience:** the 16-and-up launch framing rests on an unverified claim (see the research summary). Recheck it before anything else depends on it; an animal theme normally skews younger.
-- **Relays:** cut from version 1. If side-by-side co-op works, test a relay as an optional bonus mission that one pilot can also finish alone.
+- **Relays:** the earlier draft cut them from version 1, but real requests go out to pilots along the route precisely so they can be relayed. A relay is also co-op that needs no chat: each pilot flies one leg and meets the other at a strip. Recommended: build shared requests first, then a relay that one pilot can also finish alone with a fuel stop, and decide on version 1 after testing it.
 - **Angel's Wings Transport tie-in:** none, a quiet credit, or a branded plane skin. Recommended: a quiet credit. No donation claims.
 - **Lookalikes (checked 2026-12-23, Roblox search, top ten results for twelve queries):** no game found that combines piloting a plane, rescuing animals and co-op runs. Nearest neighbours:
   - *Wildlife Rescue Sim* (launched Dec 2026, ~250K visits): ranger job sim in a 4x4, with a rescue helicopter as a late unlock. Closest in theme; flying is not its core.
@@ -88,7 +155,7 @@ The 2–6 week estimate below assumes these cuts.
 
 ## Why this idea (research summary, December 2026)
 
-- Pet and animal collection is the current wave on the Roblox charts, but "Steal a ___" and brainrot clones are saturated and get demoted.
+- Pet and animal collection is the current wave on the Roblox charts, but "Steal a ___" and brainrot clones are saturated and get demoted. Moving animals on, instead of collecting them, sets this game apart from that wave; it also gives up the wave's main hook, which is risk 3 above.
 - Co-op runs with a finish line have retained players better than passive-income games.
 - New games release first to age-checked players 16 and up, and adults are the fastest-growing group.
 - Text chat requires an age check, so the game must work without it.
