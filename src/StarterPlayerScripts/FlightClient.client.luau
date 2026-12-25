@@ -1311,6 +1311,47 @@ for _, strip in Config.Strips do
 	ShelterStaff.pose(worker.figure, CFrame.lookAt(home, home + worker.facing), worker.pose)
 end
 
+-- Whoever the animals are being flown to waits at the drop-off, past the far end of the
+-- row from the shelter worker: the adopting family, the vet, a foster carer. They are
+-- moved like the workers, so they wave the plane in and cheer the animals over.
+views.ungreet = function()
+	for key, person in staff do
+		if person.waiting then
+			if person.label then
+				removeWorldLabel(person.label)
+			end
+			person.figure.model:Destroy()
+			staff[key] = nil
+		end
+	end
+end
+views.greet = function(request)
+	views.ungreet()
+	local strip = stripsByName[request.Dropoff]
+	local bigger = animalScale() / Config.AnimalModelScale
+	local count = #request.Animals
+	for index, who in ShelterStaff.Waiting[request.Reason.Key] or {} do
+		local scale = Config.StaffScale * bigger * who.Scale
+		local home = shelterSpot(strip, count + who.Along * bigger, count) - FlightModel.right(strip.Yaw) * (who.Out or 0) * bigger - Vector3.new(0, 3, 0)
+		local person = {
+			figure = ShelterStaff.build(world, who.Look, scale),
+			strip = strip,
+			pos = home,
+			target = home,
+			facing = -FlightModel.right(strip.Yaw),
+			pose = {},
+			waiting = true,
+		}
+		if who.Label then
+			person.label = worldLabel(home + Vector3.new(0, 5.4 * scale + 4, 0), 500, Color3.fromRGB(190, 235, 255))
+			person.label.label.TextSize = 14
+			person.label.label.Text = string.format(who.Label, Requests.names(request.Animals))
+		end
+		staff["Waiting" .. index] = person
+		ShelterStaff.pose(person.figure, CFrame.lookAt(home, home + person.facing), person.pose)
+	end
+end
+
 -- Hops an animal from one place to another, changing size on the way.
 local function hopAnimal(entry, from, to, delay, duration, hops, scaleFrom, scaleTo, onDone)
 	local travel = (to - from) * Vector3.new(1, 0, 1)
@@ -1478,7 +1519,7 @@ local function updateStaff(dt)
 		else
 			local moving, toShelter, centre = 0, false, Vector3.zero
 			local nearest, nearestDistance = nil, math.huge
-			if animalStrip == name then
+			if animalStrip == worker.strip.Name then
 				for _, entry in animalEntries do
 					if entry.moving or entry.goal then
 						moving += 1
@@ -1905,6 +1946,7 @@ local function acceptRequest(index)
 	faceAlongRunway(stripsByName[request.Pickup].Center)
 
 	placeCrates(request.Pickup, false, nil, mission.waiting)
+	views.greet(request)
 	say(string.format("%s %s waiting at %s. Take off when you are ready.", Requests.names(mission.animals), if #mission.animals > 1 then "are" else "is", town(request.Pickup)), 8)
 end
 
@@ -2041,6 +2083,7 @@ local function openBoard()
 	player:SetAttribute("WeatherSeed", seed)
 	drawStorm()
 	clearAnimals()
+	views.ungreet()
 	resultShowAt = nil
 	resultCountStart = nil
 	coinsHeld = false
@@ -2890,7 +2933,7 @@ local function coachStep()
 			else "use W A S D or the arrow keys"
 		return if outbound then 2 else 6, string.format("Press Take off for %s. To steer, %s.", goal.Town, steer), "act"
 	elseif FlightModel.flatDistance(goal.Center, state.pos) < 1300 then
-		return if outbound then 4 else 6, string.format("To land, come down low, fly through the gates toward the runway, and press Land at %s. Lined up means a smooth landing.", goal.Town), "act"
+		return if outbound then 4 else 6, string.format("To land at %s, come down low and fly through the gates to the runway. The plane sets down by itself. Lined up means a smooth landing.", goal.Town)
 	elseif outbound then
 		return 3, string.format("Follow the gold marker to %s. The fuel bar is your range, and storms drain it faster.", goal.Town)
 	end
@@ -2964,10 +3007,20 @@ local function updateCoach()
 		end
 		return
 	end
-	-- Narrow beside the request board, wider once the view is clear.
+	-- Narrow beside the request board, wider once the view is clear. It sits under the
+	-- minimap, except on a short screen, where the message line runs through there: then
+	-- it goes under the status lines on the right.
 	local width = if mission.phase == "board" then 150 else 250
 	if coach.Size.X.Offset ~= width then
 		coach.Size = UDim2.fromOffset(width, 0)
+	end
+	local short = mission.phase ~= "board" and workspace.CurrentCamera.ViewportSize.Y / hudScale.Scale < 560
+	local position = if short
+		then UDim2.new(1, -16, 0, 56 + math.ceil(statusText.TextBounds.Y / hudScale.Scale) + 10) -- TextBounds is in screen pixels
+		else UDim2.fromOffset(16, 56 + map.Size.Y.Offset + 8)
+	if coach.Position ~= position then
+		coach.AnchorPoint = Vector2.new(if short then 1 else 0, 0)
+		coach.Position = position
 	end
 	if coachState.shown ~= text then
 		coachState.shown = text

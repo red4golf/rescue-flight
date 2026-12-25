@@ -8,11 +8,29 @@ local ShelterStaff = {}
 
 local rgb = Color3.fromRGB
 
--- One look for each strip, by the strip's Name.
+-- One look for the shelter worker at each strip, by the strip's Name.
 ShelterStaff.Looks = {
 	Home = { Skin = rgb(236, 188, 150), Hair = rgb(92, 58, 36), Vest = rgb(70, 150, 85), Shirt = rgb(240, 236, 226), Legs = rgb(54, 70, 104), Cap = false },
 	Remote = { Skin = rgb(160, 110, 78), Hair = rgb(34, 30, 30), Vest = rgb(196, 92, 48), Shirt = rgb(232, 222, 200), Legs = rgb(70, 62, 52), Cap = true },
 	Diversion = { Skin = rgb(206, 158, 118), Hair = rgb(196, 150, 70), Vest = rgb(60, 130, 160), Shirt = rgb(244, 244, 240), Legs = rgb(60, 60, 68), Cap = false },
+	-- The people an animal is flown to.
+	Adopter = { Skin = rgb(222, 170, 130), Hair = rgb(60, 40, 30), Vest = rgb(214, 170, 60), Shirt = rgb(214, 170, 60), Legs = rgb(60, 84, 130), Cap = false },
+	Child = { Skin = rgb(230, 182, 142), Hair = rgb(150, 90, 40), Vest = rgb(220, 90, 90), Shirt = rgb(250, 240, 230), Legs = rgb(70, 100, 150), Cap = false },
+	Vet = { Skin = rgb(150, 104, 74), Hair = rgb(30, 26, 26), Vest = rgb(246, 248, 250), Shirt = rgb(246, 248, 250), Legs = rgb(60, 150, 150), Cap = false },
+	Foster = { Skin = rgb(240, 196, 160), Hair = rgb(190, 190, 196), Vest = rgb(130, 96, 160), Shirt = rgb(236, 226, 240), Legs = rgb(84, 76, 70), Cap = false },
+	Volunteer = { Skin = rgb(190, 140, 100), Hair = rgb(46, 36, 30), Vest = rgb(240, 150, 40), Shirt = rgb(250, 246, 236), Legs = rgb(50, 60, 84), Cap = true },
+}
+
+-- Who waits at the drop-off for each kind of request, by the reason's Key. Look names
+-- one of the Looks, Scale is against the shelter worker's size, and Label is the sign
+-- over their head: %s is the animals' names. They stand Along the row of animals, in
+-- animal spacings past the last one (close enough to reach it), and Out toward the
+-- runway, in studs, which keeps them in front of the shelter's van.
+ShelterStaff.Waiting = {
+	adoption = { { Look = "Adopter", Scale = 1, Along = 0.65, Out = 4, Label = "%s's new family" }, { Look = "Child", Scale = 0.62, Along = 1.15, Out = 7 } },
+	medical = { { Look = "Vet", Scale = 1, Along = 0.65, Out = 4, Label = "The vet" } },
+	disaster = { { Look = "Foster", Scale = 1, Along = 0.65, Out = 4, Label = "Foster carer" } },
+	overcrowded = { { Look = "Volunteer", Scale = 1, Along = 0.65, Out = 4, Label = "Rescue volunteer" } },
 }
 
 -- Each part: Name, Joint (the part of the body it moves with), Size, and Offset from
@@ -40,7 +58,8 @@ local SHAPES = {
 
 local FIXED = { Shoe = rgb(48, 44, 44), White = rgb(245, 245, 240), Dark = rgb(40, 34, 34) }
 
--- Builds the figure for a strip under `parent`. Returns what `pose` needs.
+-- Builds the figure with the look named `stripName` (a strip's worker, or one of the
+-- others) under `parent`. Returns what `pose` needs.
 function ShelterStaff.build(parent, stripName, scale)
 	local look = ShelterStaff.Looks[stripName] or ShelterStaff.Looks.Home
 	local model = Instance.new("Model")
