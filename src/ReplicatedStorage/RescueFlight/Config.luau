@@ -127,8 +127,13 @@ local Config = {
 	-- Where animals wait at a pickup, and gather after a delivery: a row in front of the
 	-- airfield's animal shelter (studio/build_airports.luau). Right is studs to the right
 	-- of the strip's heading, Back is studs back along the runway from its middle.
-	ShelterRow = { Right = 64, Back = 1, Spacing = 11 },
-	AnimalModelScale = 1.6, -- larger than life, to read from the cockpit camera
+	ShelterRow = { Right = 64, Back = 1, Spacing = 9 },
+	AnimalModelScale = 1.6, -- larger than life, to read from the air
+	-- How tall each kind stands, in studs, once the plane is down beside them: sized
+	-- against the people (an adult is about 9) and against each other, a little larger
+	-- than life so the small ones can still be seen.
+	AnimalHeights = { labrador = 6.2, collie = 6.2, spaniel = 5, beagle = 4.8, terrier = 4.2, ["tabby cat"] = 3.7, ["grey cat"] = 3.7, rabbit = 3.6, puppy = 3.3, kitten = 2.8 },
+	AnimalNearRange = 420, -- within this far of their strip, and low, the plane is beside them
 	StaffScale = 1.7, -- the shelter worker is drawn larger than life too, to stand beside them
 	AnimalSmallScreenScale = 1.4, -- and this much larger again on a phone-sized screen
 	-- Space is in medium dog crates; Weight is in pounds with the crate.
