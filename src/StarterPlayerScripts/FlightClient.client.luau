@@ -186,10 +186,22 @@ local gui = new("ScreenGui", {
 	DisplayOrder = 1,
 }, player:WaitForChild("PlayerGui"))
 
+-- The title screen, the hangar showroom and the cockpit view. While the title or the
+-- hangar is up the HUD is switched off, and what they show sits in a layer of its own.
+local views = { splash = false, hangar = false, inside = false, weight = 0 }
+views.gui = new("ScreenGui", {
+	Name = "FlightMenus",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 2,
+}, player:WaitForChild("PlayerGui"))
+views.scale = new("UIScale", {}, views.gui)
+
 -- The HUD is laid out in pixels for a desktop window; shrink it on short screens.
 local hudScale = new("UIScale", {}, gui)
 local function fitHud()
 	hudScale.Scale = math.clamp(workspace.CurrentCamera.ViewportSize.Y / 450, 0.75, 1)
+	views.scale.Scale = hudScale.Scale
 end
 workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitHud)
 fitHud()
@@ -988,190 +1000,199 @@ local hangarButton = new("TextButton", {
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, hangarButton)
 styleButton(hangarButton)
 
+-- The hangar is a room (studio/build_hangar.luau). The camera goes inside, the planes
+-- are shown there one at a time, turning slowly, and this panel says what each one is.
 local hangarPanel = new("CanvasGroup", {
 	Name = "Hangar",
-	Position = boardPanel.Position,
-	Size = boardPanel.Size,
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -14),
+	Size = UDim2.fromOffset(640, 150),
 	BackgroundColor3 = Color3.fromRGB(20, 25, 35),
 	BorderSizePixel = 0,
 	Active = true,
 	Visible = false,
 	ZIndex = 20,
-}, gui)
+}, views.gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, hangarPanel)
 stylePanel(hangarPanel)
-local hangarTitle = new("TextLabel", {
-	Name = "Title",
-	Position = UDim2.fromOffset(14, 6),
-	Size = UDim2.new(1, -140, 0, 26),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	TextSize = 17,
-	TextColor3 = Color3.new(1, 1, 1),
-	TextXAlignment = Enum.TextXAlignment.Left,
-	Text = "Hangar",
-	ZIndex = 21,
-}, hangarPanel)
-local hangarClose = new("TextButton", {
-	Name = "Close",
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -12, 0, 3),
-	Size = UDim2.fromOffset(112, 32),
-	BackgroundColor3 = Color3.fromRGB(50, 140, 80),
-	Font = Enum.Font.GothamBold,
-	TextSize = 14,
-	TextColor3 = Color3.new(1, 1, 1),
-	Text = "Back",
-	ZIndex = 21,
-}, hangarPanel)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, hangarClose)
-styleButton(hangarClose)
-local hangarList = new("ScrollingFrame", {
-	Name = "Planes",
-	Position = UDim2.fromOffset(10, 42),
-	Size = UDim2.new(1, -20, 1, -50),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 6,
-	CanvasSize = UDim2.new(),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-	ScrollingDirection = Enum.ScrollingDirection.Y,
-	ZIndex = 21,
-}, hangarPanel)
-new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, hangarList)
 
 local showHangar
-
--- Buys the plane, or switches to it if it is already owned. The server decides.
-local hangarBusy = false
-local function hangarAction(key)
-	if hangarBusy or not mission or mission.phase ~= "board" then
-		return
-	end
-	hangarBusy = true
-	local owned = table.find(logbook.Planes, key) ~= nil
-	if remotes then
-		local ok, book, saved = pcall(function()
-			return remotes[if owned then "ChoosePlane" else "BuyPlane"]:InvokeServer(key)
-		end)
-		if ok and book then
-			adoptLogbook(book, saved)
-		end
-	else
-		if owned then
-			Logbook.choose(Config, logbook, key)
-		else
-			Logbook.buy(Config, logbook, key)
-		end
-		coins = logbook.Coins
-		if applyPlane then
-			applyPlane()
-		end
-	end
-	hangarBusy = false
-	if shown[hangarPanel] then
-		showHangar(true)
-	end
-end
-
-showHangar = function(visible)
-	showPanel(hangarPanel, visible)
-	if not visible then
-		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
-			GuiService.SelectedObject = hangarButton
-		end
-		return
-	end
-	hangarTitle.Text = string.format("Hangar: you have %d coins", coins)
-	for _, child in hangarList:GetChildren() do
-		if child:IsA("GuiObject") then
-			child:Destroy()
-		end
-	end
-	for index, entry in Config.Planes do
-		local owned = table.find(logbook.Planes, entry.Key) ~= nil
-		local flying = logbook.Plane == entry.Key
-		local row = new("Frame", {
-			Name = entry.Key,
-			Size = UDim2.new(1, -8, 0, 74),
-			BackgroundColor3 = if flying then Color3.fromRGB(36, 58, 60) else Color3.fromRGB(34, 40, 54),
-			BorderSizePixel = 0,
-			LayoutOrder = index,
-			ZIndex = 21,
-		}, hangarList)
-		new("UICorner", { CornerRadius = UDim.new(0, 10) }, row)
-		styleCard(row, if flying then Color3.fromRGB(70, 190, 120) else nil)
-		new("TextLabel", {
-			Name = "Name",
-			Position = UDim2.fromOffset(10, 6),
-			Size = UDim2.new(1, -150, 0, 20),
+local hangarAction
+do
+	local function words(name, position, size, textSize, color, font)
+		return new("TextLabel", {
+			Name = name,
+			Position = position,
+			Size = size,
 			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamBold,
-			TextSize = 15,
-			TextColor3 = Color3.new(1, 1, 1),
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Text = entry.Name,
-			ZIndex = 22,
-		}, row)
-		new("TextLabel", {
-			Name = "About",
-			Position = UDim2.fromOffset(10, 27),
-			Size = UDim2.new(1, -150, 0, 42),
-			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamMedium,
-			TextSize = 12,
-			TextColor3 = Color3.fromRGB(200, 208, 222),
+			Font = font or Enum.Font.GothamBold,
+			TextSize = textSize,
+			TextColor3 = color,
 			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Top,
-			Text = string.format(
-				"%s\n%d crate spaces, %d lb of animals and crates, cruise %d.",
-				entry.About,
-				entry.Spaces,
-				entry.Payload - entry.PilotWeight,
-				entry.CruiseSpeed
-			),
-			ZIndex = 22,
-		}, row)
-		local short = entry.Price - coins
-		local button = new("TextButton", {
-			Name = "Action",
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -10, 0.5, 0),
-			Size = UDim2.fromOffset(124, 40),
-			BackgroundColor3 = if flying
-				then Color3.fromRGB(60, 70, 85)
-				elseif owned or short <= 0 then Color3.fromRGB(50, 140, 80)
-				else Color3.fromRGB(90, 80, 60),
+			ZIndex = 21,
+		}, hangarPanel)
+	end
+	local function press(name, text, position, size, color)
+		local b = new("TextButton", {
+			Name = name,
+			Text = text,
+			Position = position,
+			Size = size,
+			BackgroundColor3 = color,
 			Font = Enum.Font.GothamBold,
-			TextSize = 13,
+			TextSize = 15,
 			TextColor3 = Color3.new(1, 1, 1),
 			TextWrapped = true,
-			AutoButtonColor = not flying,
-			Text = if flying
-				then "Flying this"
-				elseif owned then "Fly this"
-				elseif short <= 0 then string.format("Buy: %d coins", entry.Price)
-				else string.format("%d coins\n(%d more)", entry.Price, short),
-			ZIndex = 22,
-		}, row)
-		new("UICorner", { CornerRadius = UDim.new(0, 8) }, button)
-		styleButton(button)
-		if not flying and (owned or short <= 0) then
-			button.Activated:Connect(function()
-				hangarAction(entry.Key)
+			ZIndex = 21,
+		}, hangarPanel)
+		new("UICorner", { CornerRadius = UDim.new(0, 8) }, b)
+		styleButton(b)
+		return b
+	end
+	local title = words("Title", UDim2.fromOffset(66, 10), UDim2.fromOffset(330, 26), 21, Color3.new(1, 1, 1))
+	local about = words("About", UDim2.fromOffset(66, 40), UDim2.fromOffset(330, 70), 13, Color3.fromRGB(200, 208, 222), Enum.Font.GothamMedium)
+	local purse = words("Coins", UDim2.fromOffset(66, 116), UDim2.fromOffset(330, 22), 14, THEME.Gold)
+	local previous = press("Previous", "<", UDim2.fromOffset(10, 30), UDim2.fromOffset(44, 90), Color3.fromRGB(70, 90, 140))
+	local following = press("Next", ">", UDim2.fromOffset(404, 30), UDim2.fromOffset(44, 90), Color3.fromRGB(70, 90, 140))
+	local action = press("Action", "", UDim2.fromOffset(462, 14), UDim2.fromOffset(166, 62), Color3.fromRGB(50, 140, 80))
+	local close = press("Close", "Back to requests", UDim2.fromOffset(462, 88), UDim2.fromOffset(166, 46), Color3.fromRGB(60, 70, 85))
+	previous.TextSize, following.TextSize = 24, 24
+	local index, shownKey, actionKey = 1, nil, nil
+	local busy = false
+
+	local function clearDisplay()
+		for _, entry in views.display or {} do
+			entry.part:Destroy()
+		end
+		views.display = nil
+		shownKey = nil
+	end
+
+	local function draw()
+		local entry = Config.Planes[index]
+		if shownKey ~= entry.Key then
+			clearDisplay()
+			shownKey = entry.Key
+			views.display = PlaneModels.build(entry.Key, world, ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes"))
+		end
+		local owned = table.find(logbook.Planes, entry.Key) ~= nil
+		local flying = logbook.Plane == entry.Key
+		local short = entry.Price - coins
+		title.Text = string.format("%s  (%d of %d)", entry.Name, index, #Config.Planes)
+		about.Text = string.format(
+			"%s\n%d crate spaces, %d lb of animals and crates on full tanks.\nCruise %d, boost %d.",
+			entry.About,
+			entry.Spaces,
+			entry.Payload - entry.PilotWeight,
+			entry.CruiseSpeed,
+			entry.BoostSpeed
+		)
+		purse.Text = string.format("You have %d coins", coins)
+		action.Text = if flying
+			then "Flying this"
+			elseif owned then "Fly this"
+			elseif short <= 0 then string.format("Buy: %d coins", entry.Price)
+			else string.format("%d coins\n(%d more)", entry.Price, short)
+		action.BackgroundColor3 = if flying
+			then Color3.fromRGB(60, 70, 85)
+			elseif owned or short <= 0 then Color3.fromRGB(50, 140, 80)
+			else Color3.fromRGB(90, 80, 60)
+		action.AutoButtonColor = not flying
+		actionKey = if not flying and (owned or short <= 0) then entry.Key else nil
+		previous.Visible = #Config.Planes > 1
+		following.Visible = #Config.Planes > 1
+	end
+
+	-- Buys the plane, or switches to it if it is already owned. The server decides.
+	hangarAction = function(key)
+		if busy or not mission or mission.phase ~= "board" then
+			return
+		end
+		busy = true
+		local owned = table.find(logbook.Planes, key) ~= nil
+		if remotes then
+			local ok, book, saved = pcall(function()
+				return remotes[if owned then "ChoosePlane" else "BuyPlane"]:InvokeServer(key)
 			end)
+			if ok and book then
+				adoptLogbook(book, saved)
+			end
+		else
+			if owned then
+				Logbook.choose(Config, logbook, key)
+			else
+				Logbook.buy(Config, logbook, key)
+			end
+			coins = logbook.Coins
+			if applyPlane then
+				applyPlane()
+			end
+		end
+		busy = false
+		if shown[hangarPanel] then
+			draw()
 		end
 	end
-	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
-		GuiService.SelectedObject = hangarClose
+
+	showHangar = function(visible)
+		local was = shown[hangarPanel] == true
+		showPanel(hangarPanel, visible)
+		views.hangar = visible
+		if views.refresh then
+			views.refresh()
+		end
+		if not visible then
+			clearDisplay()
+			if was and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+				GuiService.SelectedObject = hangarButton
+			end
+			return
+		end
+		if not was then
+			-- Open on the plane being flown.
+			for at, entry in Config.Planes do
+				if entry.Key == logbook.Plane then
+					index = at
+				end
+			end
+		end
+		draw()
+		if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+			GuiService.SelectedObject = close
+		end
 	end
+
+	local function step(by)
+		index = (index - 1 + by) % #Config.Planes + 1
+		playSound("Click", 0.35)
+		draw()
+	end
+	previous.Activated:Connect(function()
+		step(-1)
+	end)
+	following.Activated:Connect(function()
+		step(1)
+	end)
+	action.Activated:Connect(function()
+		if actionKey then
+			hangarAction(actionKey)
+		end
+	end)
+	close.Activated:Connect(function()
+		showHangar(false)
+	end)
+	-- Test hook: DebugHangarStep moves to the next (1) or previous (-1) plane.
+	player:GetAttributeChangedSignal("DebugHangarStep"):Connect(function()
+		local by = player:GetAttribute("DebugHangarStep")
+		if typeof(by) == "number" and shown[hangarPanel] then
+			step(by)
+		end
+	end)
 end
 hangarButton.Activated:Connect(function()
 	showHangar(true)
-end)
-hangarClose.Activated:Connect(function()
-	showHangar(false)
 end)
 -- Test hooks: DebugHangar opens (true) or closes (false) the hangar; DebugPlane asks
 -- for a plane by key, buying it if it is not owned.
@@ -1860,6 +1881,9 @@ local function acceptRequest(index)
 	if request.Reason.StormBurn then
 		weather = { wind = weather.wind, cells = weather.cells, burnFactor = request.Reason.StormBurn }
 		state.weather = weather
+	end
+	if views.dismiss then
+		views.dismiss() -- a request accepted any other way than by the title's button
 	end
 	mission = idleMission()
 	mission.phase = "outbound"
@@ -2869,6 +2893,239 @@ local function updateCoach()
 	end
 end
 
+---------------------------------------------------------------------------
+-- Views: the title screen, the hangar's camera, and the view from the pilot's seat
+---------------------------------------------------------------------------
+-- In a function of its own: the script is near Luau's limit of 200 locals in one scope.
+;(function()
+	local viewAction = context:WaitForChild("View")
+	local interior = workspace:FindFirstChild("HangarInterior")
+	local pad = interior and interior:FindFirstChild("Pad")
+	local hangarCamera = interior and interior:FindFirstChild("Camera")
+
+	views.refresh = function()
+		local menus = views.splash or views.hangar
+		gui.Enabled = not menus
+		fullGui.Enabled = not menus
+	end
+
+	-- Title screen: the plane on the apron at Gull Harbor, the camera drifting round it.
+	local splash = new("CanvasGroup", {
+		Name = "Splash",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 30,
+	}, views.gui)
+	local function titleText(name, text, y, height, size, color, font)
+		local label = new("TextLabel", {
+			Name = name,
+			Text = text,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, y),
+			Size = UDim2.fromOffset(760, height),
+			BackgroundTransparency = 1,
+			Font = font,
+			TextSize = size,
+			TextColor3 = color,
+			ZIndex = 31,
+		}, splash)
+		new("UIStroke", { Color = Color3.fromRGB(14, 26, 48), Thickness = 2.5, Transparency = 0.15 }, label)
+		return label
+	end
+	titleText("Title", "RESCUE FLIGHT", 34, 70, 66, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	titleText("Tagline", "Volunteer pilots. Animals who need a lift.", 104, 28, 20, THEME.Gold, Enum.Font.GothamBold)
+	local fly = new("TextButton", {
+		Name = "Fly",
+		Text = "FLY",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -44),
+		Size = UDim2.fromOffset(250, 68),
+		BackgroundColor3 = Color3.fromRGB(50, 140, 80),
+		Font = Enum.Font.GothamBold,
+		TextSize = 28,
+		TextColor3 = Color3.new(1, 1, 1),
+		ZIndex = 31,
+	}, splash)
+	new("UICorner", { CornerRadius = UDim.new(0, 14) }, fly)
+	styleButton(fly)
+	views.splash = true
+	local splashStart, splashEnd = os.clock(), nil
+	views.dismiss = function()
+		if not views.splash then
+			return
+		end
+		views.splash = false
+		splashEnd = os.clock()
+		playSound("Click", 0.45)
+		views.refresh()
+		local tween = TweenService:Create(splash, TweenInfo.new(0.5), { GroupTransparency = 1 })
+		tween.Completed:Connect(function()
+			splash.Visible = false
+		end)
+		tween:Play()
+	end
+	fly.Activated:Connect(views.dismiss)
+	actAction.Pressed:Connect(views.dismiss)
+	player:GetAttributeChangedSignal("DebugSplash"):Connect(views.dismiss)
+	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+		GuiService.SelectedObject = fly
+	end
+	views.refresh()
+
+	-- Cockpit: a button swaps the chase camera for the pilot's seat while in the air.
+	-- The airframe is hidden from inside, and an instrument panel is drawn across the
+	-- foot of the screen, under the HUD's buttons.
+	local viewButton = button("ViewButton", "Cockpit", UDim2.new(0.5, 206, 0, 67), UDim2.fromOffset(96, 30), Color3.fromRGB(60, 96, 150))
+	viewButton.TextSize = 13
+	viewButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
+	viewButton.Visible = false
+	viewAction:WaitForChild("TouchBinding").UIButton = viewButton
+	local function toggleView()
+		if views.splash or mission.phase == "board" or mission.done then
+			return
+		end
+		views.inside = not views.inside
+		playSound("Click", 0.35)
+	end
+	viewAction.Pressed:Connect(toggleView)
+	-- Test hook: DebugView puts the pilot inside (true) or outside (false).
+	player:GetAttributeChangedSignal("DebugView"):Connect(function()
+		views.inside = player:GetAttribute("DebugView") == true
+	end)
+
+	local panel = new("CanvasGroup", {
+		Name = "Cockpit",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 0,
+	}, fullGui)
+	-- Taller than the screen shows, so that only its rounded top is seen.
+	local dash = new("Frame", {
+		Name = "Dash",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.76),
+		Size = UDim2.fromScale(1.16, 0.5),
+		BackgroundColor3 = Color3.fromRGB(30, 32, 38),
+		BorderSizePixel = 0,
+	}, panel)
+	new("UICorner", { CornerRadius = UDim.new(0.3, 0) }, dash)
+	new("UIStroke", { Color = Color3.fromRGB(96, 102, 114), Thickness = 3 }, dash)
+	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 120, 130)) }, dash)
+	local dials = {}
+	local function dial(name, x)
+		local face = new("Frame", {
+			Name = name,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(x, 0.25),
+			Size = UDim2.fromScale(0.36, 0.36),
+			SizeConstraint = Enum.SizeConstraint.RelativeYY,
+			BackgroundColor3 = Color3.fromRGB(10, 12, 16),
+			BorderSizePixel = 0,
+		}, dash)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, face)
+		new("UIStroke", { Color = Color3.fromRGB(150, 156, 168), Thickness = 2 }, face)
+		local holder = new("Frame", { Name = "Needle", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, face)
+		new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0.08),
+			Size = UDim2.fromScale(0.045, 0.42),
+			BackgroundColor3 = Color3.fromRGB(240, 120, 60),
+			BorderSizePixel = 0,
+		}, holder)
+		new("TextLabel", {
+			Name = "Label",
+			Text = name:upper(),
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0.56),
+			Size = UDim2.fromScale(0.9, 0.14),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			TextScaled = true,
+			TextColor3 = Color3.fromRGB(150, 160, 176),
+		}, face)
+		local value = new("TextLabel", {
+			Name = "Value",
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0.7),
+			Size = UDim2.fromScale(0.7, 0.2),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			TextScaled = true,
+			TextColor3 = Color3.new(1, 1, 1),
+		}, face)
+		dials[name] = { needle = holder, value = value }
+	end
+	dial("Speed", 0.33)
+	dial("Heading", 0.5)
+	dial("Height", 0.67)
+
+	local hidden = false
+	views.apply = function(view, fieldOfView, dt, planeCFrame)
+		local now = os.clock()
+		local still = GuiService.ReducedMotionEnabled
+
+		-- The pilot's seat, in the air only: on the ground the outside view shows the animals.
+		local want = if views.inside and state.mode ~= "parked" and not shot then 1 else 0
+		views.weight += (want - views.weight) * math.min(1, 6 * dt)
+		local weight = views.weight
+		if math.abs(weight - want) < 0.01 then
+			weight = want
+		end
+		panel.Visible = weight > 0.02
+		panel.GroupTransparency = 1 - weight
+		if weight > 0.02 then
+			local seat = planeCFrame * CFrame.new(0, 1.8, -3) * CFrame.Angles(math.rad(-3), 0, 0)
+			if still then
+				seat = CFrame.new(seat.Position) * CFrame.Angles(0, state.yaw, 0)
+			end
+			view = view:Lerp(seat, weight)
+			fieldOfView += (78 - fieldOfView) * weight
+			local heading = (math.deg(-state.yaw) % 360 + 360) % 360
+			dials.Speed.needle.Rotation = -135 + 270 * math.clamp(state.speed / 160, 0, 1)
+			dials.Speed.value.Text = string.format("%d", state.speed)
+			dials.Heading.needle.Rotation = heading
+			dials.Heading.value.Text = string.format("%03d", math.round(heading) % 360)
+			dials.Height.needle.Rotation = -135 + 270 * math.clamp(state.pos.Y / Config.MaxAlt, 0, 1)
+			dials.Height.value.Text = string.format("%d", state.pos.Y)
+		end
+		local hide = weight > 0.5
+		if hide ~= hidden then
+			hidden = hide
+			for _, entry in planeParts do
+				-- All but the propeller's blur, which is seen ahead through the windscreen.
+				if not entry.disc then
+					entry.part.LocalTransparencyModifier = if hide then 1 else 0
+				end
+			end
+		end
+		viewButton.Visible = mission.phase ~= "board" and not mission.done
+		viewButton.Text = if views.inside then "Chase view" else "Cockpit"
+
+		-- Title screen, easing back to the chase view once Fly is pressed.
+		if views.splash or (splashEnd and now - splashEnd < 1.4) then
+			local angle = math.rad(38) + (if still then 0 else (now - splashStart) * 0.05)
+			local centre = state.pos + Vector3.new(0, 2, 0)
+			local from = centre + Vector3.new(-math.sin(angle) * 44, 8, -math.cos(angle) * 44)
+			local held = if views.splash then 1 else 1 - countEase((now - splashEnd) / 1.4)
+			view = view:Lerp(CFrame.lookAt(from, centre), held)
+			fieldOfView += (52 - fieldOfView) * held
+		end
+
+		-- The hangar: the plane on show turns slowly on its mark.
+		if views.hangar and pad and hangarCamera then
+			view = hangarCamera.CFrame
+			fieldOfView = 55
+			local turn = math.rad(205) + (if still then 0 else now * 0.22)
+			local base = CFrame.new(pad.Position + Vector3.new(0, pad.Size.Y / 2 + 2.9, 0)) * CFrame.Angles(0, turn, 0)
+			for _, entry in views.display or {} do
+				entry.part.CFrame = base * entry.offset
+			end
+		end
+		return view, fieldOfView
+	end
+end)()
+
 RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	dt = math.min(dt, 0.1)
 	local input = readInput()
@@ -2950,6 +3207,7 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 			fieldOfView = 70 - 14 * weight
 		end
 	end
+	view, fieldOfView = views.apply(view, fieldOfView, dt, planeCFrame)
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.CFrame = view
 	camera.FieldOfView = camera.FieldOfView + (fieldOfView - camera.FieldOfView) * math.min(1, 3 * dt)
