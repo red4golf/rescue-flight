@@ -555,7 +555,7 @@ function Views.install(views, ctx, live)
 		return -135 + math.clamp(revs, 0, 35) / 35 * 270
 	end
 	do
-		local face = gauge("Tachometer", 1.22, LOW, 0.52)
+		local face = gauge("Tachometer", 1.14, LOW, 0.52)
 		arc(face, rpmAngle(21), rpmAngle(25), 0.45, 0.045, rgb(60, 190, 90))
 		tick(face, rpmAngle(27), 0.44, 0.1, 0.03, rgb(230, 60, 50))
 		for revs = 0, 35 do
@@ -573,7 +573,7 @@ function Views.install(views, ctx, live)
 		cap(face, 0.1)
 	end
 	do
-		local face = gauge("Fuel", 1.22, TOP, 0.52)
+		local face = gauge("Fuel", 1.14, TOP, 0.52)
 		arc(face, -60, -36, 0.45, 0.045, rgb(230, 60, 50))
 		for _, mark in { { -60, "E" }, { 0, "1/2" }, { 60, "F" } } do
 			tick(face, mark[1], 0.44, 0.09, 0.016)
@@ -637,9 +637,9 @@ function Views.install(views, ctx, live)
 			}) }, rocker)
 			panel.switches[switch[1]] = { shade = shade, on = true }
 		end
-		words(dash, "FLAPS", onPanel(0.8, 0.24), 7, grey)
+		words(dash, "FLAPS", onPanel(0.76, 0.24), 7, grey)
 		for _, mark in { { 0.15, "UP" }, { 0.03, "10" }, { -0.09, "20" }, { -0.21, "FULL" } } do
-			words(dash, mark[2], onPanel(0.93, mark[1]), 6, grey)
+			words(dash, mark[2], onPanel(0.68, mark[1]), 6, grey)
 		end
 		for index = 1, 12 do
 			local breaker = new("Frame", {
@@ -915,6 +915,15 @@ function Views.install(views, ctx, live)
 			cabin.Parent = if hide then ctx.world else nil
 			dashGui.Enabled = hide
 			compassGui.Enabled = hide
+			-- From the seat the Land button moves up over the cowl, clear of the instruments.
+			if ctx.actButton then
+				ctx.actButton.Position = if hide then UDim2.new(0.5, 0, 0.53, 0) else UDim2.new(0.5, 0, 1, -70)
+				ctx.actButton.Size = if hide then UDim2.fromOffset(210, 46) else UDim2.fromOffset(240, 64)
+			end
+			-- Messages go up with it, into the windscreen.
+			if ctx.messageText then
+				ctx.messageText.Position = if hide then UDim2.new(0.5, 0, 0.44, 0) else UDim2.new(0.5, 0, 1, -110)
+			end
 			-- The Kestrel's wing is overhead; the others' are below the windows.
 			local flown = live.logbook.Plane or "four"
 			local low, twin = flown ~= "four", flown == "twin"

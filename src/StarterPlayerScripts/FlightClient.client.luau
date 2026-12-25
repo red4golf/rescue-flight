@@ -243,6 +243,7 @@ for _, strip in Config.Strips do
 	local entry = worldLabel(strip.Center + Vector3.new(0, 70, 0), math.huge, Color3.new(1, 1, 1))
 	entry.hideWhenParked = true -- on the ground they only get in the way of the animals' names
 	entry.height = 38 -- two lines
+	entry.strip = strip
 	markers[strip.Name] = entry.label
 end
 
@@ -2647,17 +2648,34 @@ local function updateHud(input)
 			cargoLine ..= (if cargoLine ~= "" then "\n" else "") .. "Waiting: " .. Requests.names(mission.waiting)
 		end
 	end
-	statusText.Text = string.format("Coins %d\nTime %d s, bonus %d\nWind %d, blowing north\n%s", math.floor(shownCoins + 0.5), mission.elapsed, timeBonus(), -FlightModel.windAt(Config, weather, state.pos.Y).Z, cargoLine)
+	-- On the ground the corner shows the purse; in the air, only what changes the flying.
+	if state.mode == "parked" then
+		statusText.Text = string.format("Coins %d\n%s", math.floor(shownCoins + 0.5), cargoLine)
+	else
+		local aboardLine = if #mission.aboard > 0 then cargoLine:match("^[^\n]*") else ""
+		local bonusLine = if mission.request and not mission.done then string.format("Bonus %d\n", timeBonus()) else ""
+		statusText.Text = string.format("%sWind %d north\n%s", bonusLine, -FlightModel.windAt(Config, weather, state.pos.Y).Z, aboardLine)
+	end
 
+	-- Only the strip being flown to is marked from afar; the others show their names
+	-- once they are near enough to land at.
 	for name, label in markers do
 		local strip = stripsByName[name]
-		label.Text = string.format("%s\n%d", strip.Town, FlightModel.flatDistance(strip.Center, state.pos))
-		label.TextColor3 = if strip == target then Color3.fromRGB(255, 220, 80) else Color3.new(1, 1, 1)
+		if strip == target then
+			label.Text = string.format("%s\n%d", strip.Town, FlightModel.flatDistance(strip.Center, state.pos))
+			label.TextColor3 = Color3.fromRGB(255, 220, 80)
+		else
+			label.Text = strip.Town
+			label.TextColor3 = Color3.new(1, 1, 1)
+		end
 	end
 
 	for _, entry in worldLabels do
 		local point, onScreen = camera:WorldToViewportPoint(entry.position)
 		local visible = onScreen and (entry.position - camera.CFrame.Position).Magnitude < entry.maxDistance
+		if entry.strip and entry.strip ~= target and FlightModel.flatDistance(entry.strip.Center, state.pos) > 1300 then
+			visible = false
+		end
 		if entry.hideWhenParked and state.mode == "parked" then
 			visible = false
 		end
@@ -2748,6 +2766,8 @@ require(client:WaitForChild("Views")).install(views, {
 	shared = shared,
 	moodWord = moodWord,
 	target = targetStrip,
+	actButton = actButton,
+	messageText = messageText,
 }, live)
 local ambient = require(client:WaitForChild("Ambient")).new(Config, world, greyBox)
 
