@@ -80,12 +80,41 @@ function Requests.loadOf(animals)
 	return spaces, weight
 end
 
+-- The pounds of animals a plane can lift with its tanks this full (1 is full): what
+-- it lifts on full tanks, less the pilot, plus the weight of the fuel left behind.
+function Requests.liftable(plane, fuelLevel)
+	return plane.Payload - plane.PilotWeight + (1 - (fuelLevel or 1)) * (plane.FuelWeight or 0)
+end
+
+-- The fullest of cfg.FuelLevels the plane can take off on with these animals aboard.
+-- A load too heavy even for the lightest gets the lightest.
+function Requests.maxFuel(cfg, animals, plane)
+	plane = plane or cfg.Planes[1]
+	local _, weight = Requests.loadOf(animals)
+	local levels = cfg.FuelLevels or { 1 }
+	for _, level in levels do
+		if weight <= Requests.liftable(plane, level) then
+			return level
+		end
+	end
+	return levels[#levels]
+end
+
+-- What FlightModel needs to know about the weight aboard (its s.weight).
+function Requests.weightOf(cfg, animals, plane)
+	plane = plane or cfg.Planes[1]
+	local _, weight = Requests.loadOf(animals)
+	return { cargo = weight, fuelWeight = plane.FuelWeight or 0, burnPerPound = plane.BurnPerPound, speedPerPound = plane.SpeedPerPound or 0 }
+end
+
 -- Splits animals into the loads the plane can carry, biggest animals first. Each load
--- fits the plane's crate spaces and what it can lift once the pilot is aboard. `plane`
--- here and below is one of cfg.Planes; left out, it is the starter plane.
+-- fits the plane's crate spaces and what it can lift, fuelled as light as cfg.FuelLevels
+-- allows, once the pilot is aboard. `plane` here and below is one of cfg.Planes; left
+-- out, it is the starter plane.
 function Requests.trips(cfg, animals, plane)
 	plane = plane or cfg.Planes[1]
-	local liftable = plane.Payload - plane.PilotWeight
+	local levels = cfg.FuelLevels or { 1 }
+	local liftable = Requests.liftable(plane, levels[#levels])
 	local bySize = table.clone(animals)
 	table.sort(bySize, function(a, b)
 		if a.Space ~= b.Space then

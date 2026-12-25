@@ -68,6 +68,43 @@ return function(t)
 		expect.equal(s.fuel, cfg.FuelCapacity)
 	end)
 
+	-- Fuel against load: the pilot chooses how full the tanks are, and weight costs
+	-- speed and range.
+	t.test("a parked plane fills or drains to the level the pilot asks for", function()
+		local s = FM.new(cfg)
+		s.fuelTarget = 0.5
+		run(s, 5)
+		expect.near(s.fuel, cfg.FuelCapacity * 0.5, 0.01)
+		s.fuelTarget = 0.75
+		run(s, 5)
+		expect.near(s.fuel, cfg.FuelCapacity * 0.75, 0.01)
+		s.fuelTarget = nil
+		run(s, 5)
+		expect.equal(s.fuel, cfg.FuelCapacity)
+	end)
+
+	t.test("a plane fuelled light is faster and burns less than a full one", function()
+		local weight = { cargo = 0, fuelWeight = 300, burnPerPound = 0.0012, speedPerPound = 0.0008 }
+		local full, light = flying(), flying()
+		full.weight, light.weight = weight, weight
+		light.fuel = cfg.FuelCapacity * 0.5
+		expect.near(FM.speedFactor(full, cfg), 1, 0.001)
+		expect.near(FM.burnFactor(full, cfg), 1, 0.001)
+		expect.near(FM.speedFactor(light, cfg), 1.12, 0.001)
+		expect.near(FM.burnFactor(light, cfg), 0.82, 0.001)
+		run(full, 6)
+		run(light, 6)
+		expect.truthy(light.speed > full.speed + 5)
+		expect.truthy(cfg.FuelCapacity * 0.5 - light.fuel < cfg.FuelCapacity - full.fuel)
+	end)
+
+	t.test("animals aboard slow the plane and cost fuel", function()
+		local s = flying()
+		s.weight = { cargo = 100, fuelWeight = 300, burnPerPound = 0.0012, speedPerPound = 0.0008 }
+		expect.near(FM.speedFactor(s, cfg), 0.92, 0.001)
+		expect.near(FM.burnFactor(s, cfg), 1.12, 0.001)
+	end)
+
 	-- Fuel is measured in seconds of cruise in clear air.
 	t.test("cruise burns one unit of fuel a second", function()
 		local s = flying()

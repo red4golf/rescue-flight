@@ -556,13 +556,15 @@ new("UICorner", { CornerRadius = UDim.new(0, 14) }, resultPanel)
 stylePanel(resultPanel)
 local resultText = new("TextLabel", {
 	Name = "Text",
-	Position = UDim2.fromOffset(10, 6),
-	Size = UDim2.new(1, -20, 1, -12),
+	Position = UDim2.fromOffset(18, 14),
+	Size = UDim2.new(1, -36, 1, -24),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
 	TextSize = 17,
 	TextColor3 = Color3.new(1, 1, 1),
 	TextWrapped = true,
+	RichText = true,
+	TextYAlignment = Enum.TextYAlignment.Top,
 	ZIndex = 9,
 }, resultPanel)
 
@@ -1797,7 +1799,7 @@ local resultShowAt = nil
 -- once; `shownCoins` is the number on screen, held still from the end of a flight
 -- until its result panel opens.
 local COUNT_SECONDS = 1.2
-local resultHead, resultPayout, resultTime = "", 0, 0
+local resultHead, resultPayout, resultTime = { "", "" }, 0, 0
 local resultCountStart = nil
 local shownCoins, coinFrom, coinTarget, coinStart = 0, 0, 0, 0
 local coinsHeld = false
@@ -1806,7 +1808,14 @@ local function countEase(t)
 	return 1 - (1 - t) ^ 3
 end
 local function writeResult(payoutShown)
-	resultText.Text = string.format("%s\nPayout: %d coins. Time: %d s", resultHead, payoutShown, resultTime)
+	-- The title sits in the lit header, the story under it, and the payout in gold.
+	resultText.Text = string.format(
+		'<font size="23" color="#FFE6A8">%s</font>\n<font size="8"> </font>\n<font size="16" weight="medium">%s</font>\n<font size="8"> </font>\n<font size="25" color="#FFCD5A">+%d coins</font>   <font size="15" color="#B8C6E0">%d s in the air</font>',
+		resultHead[1],
+		resultHead[2],
+		payoutShown,
+		resultTime
+	)
 end
 
 -- The camera's look at the animals arriving: set at the last drop-off, ended when the
@@ -1823,7 +1832,7 @@ local function finish(title, payout, detail, delay, toStrip, delivered, animals)
 	end
 	coinsHeld = true
 	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes))
-	resultHead, resultPayout, resultTime = title .. "\n\n" .. detail, payout, mission.elapsed
+	resultHead, resultPayout, resultTime = { title, detail }, payout, mission.elapsed
 	writeResult(0)
 	resultShowAt = os.clock() + (delay or 0)
 end
@@ -2078,7 +2087,7 @@ local function doAction()
 		end
 		local extra = math.round((state.loadBurn - 1) * 100)
 		if extra >= 8 then
-			text ..= string.format(" A heavy load: fuel goes %d%% faster.", extra)
+			text ..= string.format(" A heavy load: slower, and fuel goes %d%% faster.", extra)
 		end
 		say(string.format("%s Fly to %s.%s", text, town(request.Dropoff), windNote(request.Pickup, request.Dropoff)), 8)
 	elseif os.clock() < loadingUntil then
@@ -2094,6 +2103,81 @@ local function doAction()
 end
 
 actAction.Pressed:Connect(doAction)
+
+-- Fuel against load. On the ground the pilot may ask for less than full tanks: the
+-- plane is lighter, so it flies faster and burns less, with less to spare for a storm.
+-- The choice lasts one take-off; every landing goes back to the fullest the load allows.
+local updateFuelChoice
+do
+	local fuelAction = context:WaitForChild("Fuel")
+	-- How full to fill the tanks, chosen on the ground: each press steps to the next level.
+	local fuelButton = button("FuelButton", "TANKS FULL", UDim2.new(0.5, 250, 1, -70), UDim2.fromOffset(236, 64), Color3.fromRGB(60, 96, 150))
+	fuelButton.TextSize = 14
+	fuelButton.Visible = false
+	fuelAction:WaitForChild("TouchBinding").UIButton = fuelButton
+	local fuelChoice = 1
+	local function fuelAllowed()
+		return Requests.maxFuel(Config, mission.aboard, plane)
+	end
+	local function fuelOffered()
+		return state.mode == "parked" and mission.request ~= nil and not mission.done
+	end
+	local function cycleFuel()
+		if not fuelOffered() then
+			return
+		end
+		local levels, allowed = Config.FuelLevels, fuelAllowed()
+		local at = table.find(levels, math.min(fuelChoice, allowed)) or 1
+		fuelChoice = levels[at % #levels + 1]
+		if fuelChoice > allowed then
+			fuelChoice = allowed
+		end
+		playSound("Click", 0.35)
+	end
+	fuelAction.Pressed:Connect(cycleFuel)
+	-- Test hook: DebugFuel asks for a level outright.
+	player:GetAttributeChangedSignal("DebugFuel"):Connect(function()
+		local level = player:GetAttribute("DebugFuel")
+		if typeof(level) == "number" and fuelOffered() then
+			fuelChoice = math.min(level, fuelAllowed())
+		end
+	end)
+	local FUEL_NAMES = { [1] = "FULL", [0.75] = "3/4", [0.5] = "HALF" }
+	-- Keeps the model's weights and fuel level current, and the button's words.
+	updateFuelChoice = function()
+		state.weight = Requests.weightOf(Config, mission.aboard, plane)
+		if state.mode ~= "parked" then
+			fuelChoice = 1
+			fuelButton.Visible = false
+			return
+		end
+		local level = math.min(fuelChoice, fuelAllowed())
+		state.fuelTarget = if fuelOffered() then level else 1
+		fuelButton.Visible = fuelOffered()
+		if not fuelButton.Visible then
+			return
+		end
+		-- What this level is good for: seconds of cruise in clear air, and how much faster
+		-- the plane leaves the ground than on full tanks.
+		local probe = { weight = state.weight, fuel = Config.FuelCapacity * level }
+		local seconds = probe.fuel / FlightModel.burnFactor(probe, flightCfg)
+		local faster = FlightModel.speedFactor(probe, flightCfg)
+		probe.fuel = Config.FuelCapacity
+		faster = math.round((faster / FlightModel.speedFactor(probe, flightCfg) - 1) * 100)
+		local words = string.format("TANKS %s: %d s", FUEL_NAMES[level] or string.format("%d%%", level * 100), seconds)
+		if faster > 0 then
+			words ..= string.format(", %d%% faster", faster)
+		end
+		local target = targetStrip()
+		if target then
+			local need = FlightModel.flatDistance(target.Center, state.pos) / (flightCfg.CruiseSpeed * FlightModel.speedFactor(state, flightCfg))
+			if need >= 5 then -- not the strip the plane is standing on
+			words ..= string.format("\n%s: about %d s", target.Town, need)
+		end
+		end
+		fuelButton.Text = words
+	end
+end
 player:GetAttributeChangedSignal("DebugAct"):Connect(doAction)
 -- Puts the pilot in the plane the logbook says they fly. With the board open the
 -- requests are dealt again, since what dispatch offers depends on the plane.
@@ -2358,7 +2442,7 @@ local function updateHud(input)
 	fuelFill.Size = UDim2.fromScale(fuelFraction, 1)
 	fuelFill.BackgroundColor3 = if fuelFraction > 0.35 then Color3.fromRGB(70, 190, 100) elseif fuelFraction > 0.15 then Color3.fromRGB(220, 170, 50) else Color3.fromRGB(210, 70, 60)
 	-- Seconds of cruise left with what is aboard: a loaded plane burns faster.
-	local endurance = state.fuel / (state.loadBurn or 1)
+	local endurance = state.fuel / FlightModel.burnFactor(state, flightCfg)
 	fuelText.Text = string.format("FUEL %d s", math.ceil(endurance))
 
 	local target = targetStrip()
@@ -2368,7 +2452,7 @@ local function updateHud(input)
 		local distance = FlightModel.flatDistance(target.Center, state.pos)
 		-- Time to the target at cruise speed, allowing for the wind along that line.
 		local windAlong = if distance > 1 then weather.wind:Dot(Vector3.new(toTarget.X, 0, toTarget.Z).Unit) else 0
-		eta = distance / math.max(20, flightCfg.CruiseSpeed + windAlong)
+		eta = distance / math.max(20, flightCfg.CruiseSpeed * FlightModel.speedFactor(state, flightCfg) + windAlong)
 		targetText.Text = string.format("%s: %d studs, about %d s", target.Town:upper(), distance, eta)
 	else
 		targetText.Text = ""
@@ -2788,6 +2872,7 @@ end
 RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	dt = math.min(dt, 0.1)
 	local input = readInput()
+	updateFuelChoice()
 	FlightModel.step(state, input, dt, flightCfg)
 	updateMoods(dt, input)
 

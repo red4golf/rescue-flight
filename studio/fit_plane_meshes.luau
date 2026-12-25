@@ -21,8 +21,8 @@ end
 -- that it stands on the runway). Hub: where the part-built propeller goes, for a
 -- source with no propeller of its own. DiscAt: where the part-built blur was drawn.
 local SOURCES = {
-	four = { Source = "MeshFour", Scale = 1.1, NoseZ = -10.8, WheelY = -2.9, DiscAt = Vector3.new(0, -0.3, -10.3) },
-	six = { Source = "MeshSix", Scale = 1.37, NoseZ = -13, WheelY = -2.9, DiscAt = Vector3.new(0, -0.1, -12.7), Hub = Vector3.new(0, 3.2, -13.3) },
+	four = { Source = "MeshFour", Scale = 1.42, NoseZ = -13.9, WheelY = -2.9, DiscAt = Vector3.new(0, -0.3, -10.3) },
+	six = { Source = "MeshSix", Scale = 1.81, NoseZ = -17.2, WheelY = -2.9, DiscAt = Vector3.new(0, -0.1, -12.7), Hub = Vector3.new(0, 5.15, -17.6) },
 }
 
 local folder = ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes")

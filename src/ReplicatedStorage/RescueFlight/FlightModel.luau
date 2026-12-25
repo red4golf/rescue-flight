@@ -98,6 +98,37 @@ function FlightModel.new(cfg, weather)
 	}
 end
 
+-- Weight. s.weight (optional, set by the mission) is { cargo, fuelWeight, burnPerPound,
+-- speedPerPound }: the pounds of animals aboard, what full tanks weigh, and what each
+-- pound costs. The plane is measured against full tanks and an empty cabin, so it is
+-- heavier than that with animals aboard and lighter as the tanks empty.
+function FlightModel.extraWeight(s, cfg)
+	local w = s.weight
+	if not w then
+		return 0
+	end
+	return w.cargo - w.fuelWeight * (1 - s.fuel / cfg.FuelCapacity)
+end
+
+-- How much faster than usual the fuel goes at this weight. Without s.weight it is
+-- s.loadBurn, a plain multiplier.
+function FlightModel.burnFactor(s, cfg)
+	local w = s.weight
+	if not w then
+		return s.loadBurn or 1
+	end
+	return math.max(0.5, 1 + FlightModel.extraWeight(s, cfg) * w.burnPerPound)
+end
+
+-- How much of its usual speed the plane makes at this weight.
+function FlightModel.speedFactor(s, cfg)
+	local w = s.weight
+	if not w then
+		return 1
+	end
+	return math.clamp(1 - FlightModel.extraWeight(s, cfg) * w.speedPerPound, 0.75, 1.25)
+end
+
 function FlightModel.nearestStrip(cfg, pos)
 	local best, bestDist = nil, math.huge
 	for _, strip in cfg.Strips do
@@ -210,7 +241,14 @@ local function stepParked(s, dt, cfg)
 	s.roll = approach(s.roll, 0, 4, dt)
 	s.pos = s.pos:Lerp(s.parkPos, math.min(1, 2 * dt))
 	s.yaw += angleDiff(s.parkYaw, s.yaw) * math.min(1, 2 * dt)
-	s.fuel = math.min(cfg.FuelCapacity, s.fuel + cfg.RefuelRate * dt)
+	-- s.fuelTarget (optional) is how full the pilot wants the tanks, 0 to 1; fuel is
+	-- pumped in or drained off to match.
+	local target = cfg.FuelCapacity * (s.fuelTarget or 1)
+	if s.fuel < target then
+		s.fuel = math.min(target, s.fuel + cfg.RefuelRate * dt)
+	else
+		s.fuel = math.max(target, s.fuel - cfg.RefuelRate * dt)
+	end
 end
 
 local function stepTakeoff(s, dt, cfg)
@@ -238,6 +276,7 @@ local function stepFlying(s, input, dt, cfg)
 	if s.inStorm then
 		targetSpeed *= storm.SpeedFactor
 	end
+	targetSpeed *= FlightModel.speedFactor(s, cfg)
 	s.speed = approach(s.speed, targetSpeed, cfg.SpeedResponse, dt)
 
 	s.turn = approach(s.turn, input.steer.X, 6, dt)
@@ -251,8 +290,7 @@ local function stepFlying(s, input, dt, cfg)
 	local y = math.clamp(s.pos.Y + s.climb * dt, cfg.MinAlt, cfg.MaxAlt)
 	s.pos = Vector3.new(p.X, y, p.Z)
 
-	-- s.loadBurn (optional, set by the mission) is how much faster a loaded plane burns.
-	local burn = (if s.boosting then cfg.BoostBurn else 1) * (s.loadBurn or 1)
+	local burn = (if s.boosting then cfg.BoostBurn else 1) * FlightModel.burnFactor(s, cfg)
 	if s.inStorm then
 		-- A request can make the storm fiercer than usual (weather.burnFactor).
 		burn *= s.weather.burnFactor or storm.BurnFactor

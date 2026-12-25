@@ -134,18 +134,20 @@ A grey-box prototype, single player, saved in the Studio place file with the scr
 - First-flight guide: a card under the minimap walks a new pilot through one rescue in six steps (choose a request, take off, follow the marker, land, load, deliver). It follows what the pilot does rather than making them wait, names the right controls for keyboard, touch or gamepad, can be skipped, and never shows once a flight is in the logbook.
 - Landing assist: a plane already lined up is taken as soon as it enters the approach funnel. One that is not is left to the pilot until 150 studs from the runway, so there is time to line up for a smooth landing.
 - Screen text: the lines under the fuel bar wrap in a narrow column clear of the status lines, and labels pinned to the world stack upward instead of overlapping.
-- Sound effects, beside the engine and storm loops: tyres chirp at touchdown (louder and lower after a rough approach), a click as a panel opens or a request is accepted, coins while the payout counts up and a chime when it finishes. All are from Roblox's licensed library and their ids are in `Config.Sounds`. Each animal is set up to bark or meow as it hops out, but `Bark` and `Meow` are empty: no licensed recording was found by search, and they need choosing by ear. Nobody has listened to any of the effects yet.
+- Fuel against load, on every plane: parked with a request in hand, a Tanks button (F on a keyboard, B on a gamepad) steps through full, three-quarters and half. Fuel is weight, so a plane fuelled light flies faster and burns less, and every plane gets a little quicker as its tanks empty; animals aboard now cost speed as well as range. The button shows what each level is good for (seconds of flight, how much faster) beside the time to the next strip. The choice lasts one take-off: every landing goes back to full. Fuel left behind is also weight the plane can lift, and a load too heavy for full tanks caps the level, but with the two planes built the cabin fills before the weight limit does, so that cap never bites yet. It will on the larger planes.
+- Result panel: the title in the lit header, the story under it, and the payout in gold.
+- Sound effects, beside the engine and storm loops: tyres chirp at touchdown (louder and lower after a rough approach), a click as a panel opens or a request is accepted, coins while the payout counts up and a chime when it finishes. All are from Roblox's licensed library and their ids are in `Config.Sounds`. Each animal is set up to bark or meow as it hops out, but `Bark` and `Meow` are empty. Four barks and two meows, generated with ElevenLabs, are in `assets/sounds`; one of each needs choosing by ear and uploading to Roblox, and its id put in `Config.Sounds`. Nobody has listened to any of the effects yet.
 - Unit tests for the flight rules, the request rules, the planes, the logbook, later news, and saving and loading.
 
-Not built: who is waiting at the hand-over, trading fuel for load, the twin and the larger planes, co-op, and icing. Sounds are placeholders.
+Not built: who is waiting at the hand-over, the twin and the larger planes, co-op, and icing. Sounds are placeholders.
 
 ## Build order from here
 
 1. **Requests and reasons.** Built, as text: the hand-over does not yet show anyone waiting.
-2. **Capacity and temperament.** Built. Fuel is always full, so there is no choice yet between fuel and load.
+2. **Capacity and temperament.** Built, with the choice between fuel and load.
 3. **Logbook, and saving.** Built. Saving is untested against a real data store: that needs the place published.
 4. **Later outcomes.** Built as a first version: fixed lines by reason.
-5. **A second plane, bought with coins.** Built: the six-seat single. Next in this line is the six-seat twin, faster and longer-ranged, and with it the choice between fuel and load.
+5. **A second plane, bought with coins.** Built: the six-seat single. Next in this line is the six-seat twin, faster and longer-ranged, and heavy enough that fuel has to be left behind to lift a full cabin.
 6. **Co-op.**
 
 ## Version 1 scope

@@ -275,6 +275,27 @@ return function(t)
 		expect.equal(bonus + penalty, 0)
 	end)
 
+	-- Fuel against load: fuel left behind is weight the plane can carry as animals.
+	t.test("taking less fuel lets a plane lift more", function()
+		local heavy = { Key = "heavy", Spaces = 10, Payload = 400, PilotWeight = 180, FuelWeight = 300, BurnPerPound = 0.001 }
+		expect.equal(Requests.liftable(heavy, 1), 220)
+		expect.equal(Requests.liftable(heavy, 0.5), 370)
+		local dogs = { animal("Moose"), animal("Scout") } -- 210 lb
+		expect.equal(Requests.maxFuel(cfg, dogs, heavy), 1)
+		table.insert(dogs, animal("Hazel")) -- 265 lb
+		expect.equal(Requests.maxFuel(cfg, dogs, heavy), 0.75)
+		table.insert(dogs, animal("Biscuit"))
+		table.insert(dogs, animal("Olive")) -- 355 lb
+		expect.equal(Requests.maxFuel(cfg, dogs, heavy), 0.5)
+		expect.equal(#Requests.trips(cfg, dogs, heavy), 1)
+		table.insert(dogs, animal("Pepper")) -- 380 lb: too much even on half tanks
+		expect.equal(#Requests.trips(cfg, dogs, heavy), 2)
+		-- Every plane in the game can take full tanks with whatever fits its cabin.
+		for _, plane in cfg.Planes do
+			expect.equal(Requests.maxFuel(cfg, { animal("Moose"), animal("Scout") }, plane), 1)
+		end
+	end)
+
 	-- The six-seater has twice the room, and dispatch sends it bigger groups.
 	t.test("the six-seater carries more in one trip", function()
 		local six = Requests.planeNamed(cfg, "six")

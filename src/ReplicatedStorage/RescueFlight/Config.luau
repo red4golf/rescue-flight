@@ -17,6 +17,8 @@ local Config = {
 	FuelCapacity = 72,
 	BoostBurn = 2.2, -- fuel per second while boosting (cruise is 1)
 	RefuelRate = 30,
+	-- How full the pilot may ask for the tanks at a strip, fullest first.
+	FuelLevels = { 1, 0.75, 0.5 },
 
 	-- Weather. Each mission rolls a storm front: a row of overlapping cells across the
 	-- route, thin where two cells meet. The wind is a tailwind outbound, a headwind home.
@@ -69,16 +71,18 @@ local Config = {
 	-- The planes, cheapest first; every pilot starts with the first. Spaces is how many
 	-- medium dog crates fit with the back seats out. Payload is what it lifts with full
 	-- tanks, pilot included. Each pound of animal and crate aboard makes the fuel go
-	-- BurnPerPound faster. The figures follow real aircraft of each class; the names
-	-- are made up.
+	-- BurnPerPound faster and the plane SpeedPerPound slower. Fuel is weight too:
+	-- FuelWeight is what full tanks weigh, so a plane fuelled light is faster, burns
+	-- less and can lift that much more, and every plane gets lighter as it flies. The
+	-- figures follow real aircraft of each class; the names are made up.
 	--   four: a four-seat single. Two crates never reach its weight limit, so what
 	--     weight costs is range.
 	--   six: a six-seat single with a wide cargo door. BigRequests lets dispatch offer
 	--     it larger groups (a reason's BigAnimals), each animal beyond the usual most
 	--     paying ExtraAnimalPay.
 	Planes = {
-		{ Key = "four", Name = "Kestrel", About = "Four-seat single, back seats out.", Price = 0, Spaces = 2, Payload = 600, PilotWeight = 180, BurnPerPound = 0.0012, CruiseSpeed = 80, BoostSpeed = 125 },
-		{ Key = "six", Name = "Heron Six", About = "Six-seat single with a wide cargo door.", Price = 600, Spaces = 4, Payload = 950, PilotWeight = 180, BurnPerPound = 0.0008, CruiseSpeed = 88, BoostSpeed = 135, BigRequests = true },
+		{ Key = "four", Name = "Kestrel", About = "Four-seat single, back seats out.", Price = 0, Spaces = 2, Payload = 600, PilotWeight = 180, BurnPerPound = 0.0012, FuelWeight = 300, SpeedPerPound = 0.0008, CruiseSpeed = 80, BoostSpeed = 125 },
+		{ Key = "six", Name = "Heron Six", About = "Six-seat single with a wide cargo door.", Price = 600, Spaces = 4, Payload = 950, PilotWeight = 180, BurnPerPound = 0.0008, FuelWeight = 500, SpeedPerPound = 0.0005, CruiseSpeed = 88, BoostSpeed = 135, BigRequests = true },
 	},
 	ExtraAnimalPay = 20,
 
@@ -150,8 +154,8 @@ local Config = {
 		Coins = "rbxassetid://9125726243", -- while the payout counts up
 		Chime = "rbxassetid://9126073064", -- when the count finishes
 		Click = "rbxassetid://15675059323", -- a panel opening, a request accepted
-		-- Animal voices, played as each one hops out of the plane. Left empty until
-		-- someone has chosen them by ear.
+		-- Animal voices, played as each one hops out of the plane. Left empty until one
+		-- of the takes in assets/sounds has been chosen by ear and uploaded to Roblox.
 		Bark = "",
 		Meow = "",
 	},
