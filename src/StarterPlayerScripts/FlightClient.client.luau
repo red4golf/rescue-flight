@@ -2747,6 +2747,7 @@ require(client:WaitForChild("Views")).install(views, {
 	world = world,
 	shared = shared,
 	moodWord = moodWord,
+	target = targetStrip,
 }, live)
 local ambient = require(client:WaitForChild("Ambient")).new(Config, world, greyBox)
 

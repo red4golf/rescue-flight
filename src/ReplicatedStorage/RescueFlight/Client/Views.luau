@@ -91,10 +91,12 @@ function Views.install(views, ctx, live)
 	end
 	views.refresh()
 
-	-- Cockpit: a button swaps the chase camera for the pilot's seat while in the air.
-	-- The airframe is hidden from inside and a cabin is drawn round the camera in its
-	-- place: the panel and its dials, the yoke, the windscreen pillars, and behind the
-	-- seats the crates with the animals in them. A second button looks back at them.
+	-- Cockpit: a button swaps the chase camera for the pilot's seat (the left one) while
+	-- in the air. The airframe is hidden from inside and a cabin is drawn round the
+	-- camera in its place: the panel with its working instruments, the yokes, throttle
+	-- and mixture, the glareshield and cowl, the windscreen pillars, the wing outside,
+	-- and behind the seats the crates with the animals in them. A second button looks
+	-- back at them.
 	local viewButton = ctx.button("ViewButton", "Cockpit", UDim2.new(0.5, 206, 0, 67), UDim2.fromOffset(96, 30), Color3.fromRGB(60, 96, 150))
 	viewButton.TextSize = 13
 	viewButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
@@ -162,43 +164,95 @@ function Views.install(views, ctx, live)
 		table.insert(into or cabinParts, entry)
 		return part, entry
 	end
+	-- The pilot sits on the left, as in any light aeroplane.
+	local EYE = Vector3.new(-1.1, 1.9, -2.6)
+	local wings = { high = {}, low = {}, twin = {} }
 	do
 		local at, v3, rgb = CFrame.new, Vector3.new, Color3.fromRGB
-		local trim, lining, seat = rgb(176, 170, 156), rgb(160, 154, 140), rgb(70, 84, 110)
+		local trim, lining, seat, dark, paint = rgb(176, 170, 156), rgb(160, 154, 140), rgb(70, 84, 110), rgb(24, 26, 30), rgb(228, 230, 234)
 		piece("Floor", v3(4.4, 0.2, 10.6), at(0, -0.9, 0.1), rgb(58, 62, 70))
-		piece("Glareshield", v3(4.6, 0.14, 1.2), at(0, 0.64, -5.4), rgb(20, 22, 26))
-		piece("Cowl", v3(3.6, 0.5, 4.4), at(0, 0.3, -7.9), rgb(206, 208, 212))
+		-- The glareshield overhangs the panel; past it is the top of the engine cowl.
+		piece("Glareshield", v3(4.6, 0.12, 1.0), at(0, 1.11, -5.27), dark)
+		piece("Cowl", v3(3.3, 0.5, 3.2), at(0, 0.72, -7.2), paint)
+		piece("CowlNose", v3(2.5, 0.46, 1.6), at(0, 0.7, -9.6), paint)
+		piece("CowlStripe", v3(1.2, 0.03, 4.4), at(0, 0.975, -8.2), rgb(52, 56, 64))
 		piece("Roof", v3(4.6, 0.16, 9.6), at(0, 3.0, 0.8), trim)
-		piece("WindscreenBow", v3(4.6, 0.18, 0.25), at(0, 2.9, -4.0), trim)
+		piece("WindscreenHeader", v3(4.6, 0.5, 0.2), at(0, 2.72, -3.85), trim)
 		piece("Bulkhead", v3(4.4, 3.9, 0.2), at(0, 1.0, 5.4), lining)
 		for _, side in { -1, 1 } do
-			piece("Pillar", v3(0.13, 2.6, 0.13), at(side * 2.2, 1.8, -4.6) * CFrame.Angles(math.rad(-28), 0, 0), trim)
+			piece("Pillar", v3(0.16, 2.5, 0.16), at(side * 2.2, 2.0, -4.75) * CFrame.Angles(math.rad(43), 0, 0), trim)
 			piece("Wall", v3(0.16, 1.9, 10.6), at(side * 2.2, 0.02, 0.1), trim)
+			piece("Sill", v3(0.22, 0.08, 6.6), at(side * 2.12, 1.0, -1.9), lining)
 			for _, z in { -1.4, 1.6, 4.4 } do
 				piece("WindowPost", v3(0.16, 2.0, 0.28), at(side * 2.2, 1.95, z), trim)
 			end
 			piece("SeatBack", v3(1.4, 2.2, 0.3), at(side * 1.2, 0.35, -1.7), seat)
 			piece("Headrest", v3(0.8, 0.5, 0.25), at(side * 1.2, 1.7, -1.7), seat)
 			piece("SeatBase", v3(1.4, 0.3, 1.4), at(side * 1.2, -0.6, -2.4), seat)
+			-- What is seen out of the side windows: a high wing and its strut, or a low wing.
+			table.insert(wings.high, (piece("Wing", v3(9, 0.3, 3.4), at(side * 6.7, 3.12, -1.6), paint)))
+			table.insert(wings.high, (piece("Strut", v3(5.5, 0.12, 0.3), at(side * 4.4, 1.2, -1.6) * CFrame.Angles(0, 0, side * math.rad(40.2)), paint)))
+			table.insert(wings.low, (piece("Wing", v3(9, 0.3, 3.6), at(side * 6.7, -0.3, -0.6), paint)))
+			-- The twin's engines are out on its wings.
+			table.insert(wings.twin, (piece("Nacelle", v3(2.6, 2.2, 7.6), at(side * 8.74, 0.2, -3.2), paint)))
+			table.insert(wings.twin, (piece("NacelleBowl", v3(2.4, 2.0, 0.6), at(side * 8.74, 0.2, -7.3), rgb(40, 60, 100))))
 		end
+		-- Mixture: the red knob, left pushed in. The twin has one for each engine.
+		for index, x in { 0.42, 0.54 } do
+			local rod = piece("MixtureRod", v3(0.05, 0.05, 0.3), at(x, 0.1, -4.72), rgb(190, 190, 196))
+			local knob = piece("MixtureKnob", v3(0.16, 0.16, 0.16), at(x, 0.1, -4.54), rgb(190, 40, 36))
+			knob.Shape = Enum.PartType.Ball
+			if index == 2 then
+				table.insert(wings.twin, rod)
+				table.insert(wings.twin, knob)
+			end
+		end
+		-- The flap lever, in its slot to the right of the engine controls.
+		piece("FlapSlot", v3(0.07, 0.4, 0.04), at(0.8, -0.02, -4.84), dark)
 	end
-	local dashPart = piece("Panel", Vector3.new(4.4, 1.5, 0.3), CFrame.new(0, -0.15, -5.0), Color3.fromRGB(30, 32, 38))
-	-- The yoke turns with the plane.
-	local yoke = {}
-	do
-		local grey = Color3.fromRGB(46, 48, 54)
-		piece("YokeBar", Vector3.new(0.6, 0.1, 0.1), CFrame.new(0, 0, 0), grey, yoke)
-		piece("YokeGrip", Vector3.new(0.1, 0.32, 0.1), CFrame.new(-0.3, 0.12, 0), grey, yoke)
-		piece("YokeGrip", Vector3.new(0.1, 0.32, 0.1), CFrame.new(0.3, 0.12, 0), grey, yoke)
-		piece("YokeColumn", Vector3.new(0.11, 0.11, 0.7), CFrame.new(0, 0, -0.35), grey, yoke)
+	local dashPart = piece("Panel", Vector3.new(4.4, 1.56, 0.3), CFrame.new(0, 0.27, -5.0), Color3.fromRGB(84, 88, 96))
+	local compassPart = piece("Compass", Vector3.new(0.42, 0.24, 0.3), CFrame.new(0, 1.29, -5.3), Color3.fromRGB(24, 26, 30))
+	-- A yoke for each seat: both turn and slide with what the plane is doing.
+	local yokes = {}
+	for _, side in { -1, 1 } do
+		local grey, parts = Color3.fromRGB(36, 38, 42), {}
+		-- Only the tops of the grips rise into view; the shaft runs out of sight below.
+		piece("YokeColumn", Vector3.new(0.09, 0.09, 0.3), CFrame.new(0, 0, -0.15), grey, parts)
+		piece("YokeHub", Vector3.new(0.24, 0.14, 0.09), CFrame.new(0, 0, 0), grey, parts)
+		piece("YokeBar", Vector3.new(1.0, 0.08, 0.08), CFrame.new(0, 0, 0.02), grey, parts)
+		for _, hand in { -1, 1 } do
+			piece("YokeGrip", Vector3.new(0.1, 0.56, 0.1), CFrame.new(hand * 0.52, 0.26, 0.02) * CFrame.Angles(0, 0, hand * math.rad(-8)), grey, parts)
+		end
+		table.insert(yokes, { x = side * 1.1, parts = parts })
 	end
+	-- The throttle: pushed in to boost. The twin has one for each engine.
+	local throttles, throttleIn = {}, 0.45
+	for index, x in { 0.12, 0.24 } do
+		local parts = {}
+		local rod = piece("ThrottleRod", Vector3.new(0.05, 0.05, 0.56), CFrame.new(0, 0, -0.28), Color3.fromRGB(190, 190, 196), parts)
+		local knob = piece("ThrottleKnob", Vector3.new(0.17, 0.17, 0.17), CFrame.new(0, 0, 0.06), Color3.fromRGB(18, 18, 20), parts)
+		knob.Shape = Enum.PartType.Ball
+		if index == 2 then
+			table.insert(wings.twin, rod)
+			table.insert(wings.twin, knob)
+		end
+		table.insert(throttles, { x = x, parts = parts })
+	end
+	-- The flap lever's handle: up in the cruise, a notch for take-off, down to land.
+	local flap, flapDown = {}, 0
+	piece("FlapHandle", Vector3.new(0.16, 0.06, 0.14), CFrame.new(0, 0, 0), Color3.fromRGB(226, 228, 232), flap)
 
-	-- The dials are drawn on the panel's face.
+	-- The instruments are drawn on the panel's face, PER pixels to a model unit: the
+	-- six flight instruments in front of the pilot, the radios in the middle, and the
+	-- engine's dials on the right.
+	local PER = 250
+	local rgb = Color3.fromRGB
+	local WHITE, ORANGE = rgb(236, 238, 240), rgb(245, 150, 50)
 	local dashGui = new("SurfaceGui", {
 		Name = "CockpitPanel",
 		Adornee = dashPart,
 		Face = Enum.NormalId.Back,
-		CanvasSize = Vector2.new(660, 225),
+		CanvasSize = Vector2.new(4.4 * PER, 1.56 * PER),
 		LightInfluence = 0,
 		ResetOnSpawn = false,
 		Enabled = false,
@@ -206,58 +260,491 @@ function Views.install(views, ctx, live)
 	local dash = new("Frame", {
 		Name = "Dash",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(30, 32, 38),
+		BackgroundColor3 = rgb(84, 88, 96),
 		BorderSizePixel = 0,
 	}, dashGui)
-	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 120, 130)) }, dash)
-	local dials = {}
-	local function dial(name, x)
-		local face = new("Frame", {
+	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), rgb(170, 170, 178)) }, dash)
+	local function onPanel(x, y)
+		return UDim2.fromOffset((x + 2.2) * PER, (1.05 - y) * PER)
+	end
+	local function polar(angle, radius)
+		return UDim2.fromScale(0.5 + radius * math.sin(math.rad(angle)), 0.5 - radius * math.cos(math.rad(angle)))
+	end
+	local function gauge(name, x, y, diameter, class)
+		local face = new(class or "Frame", {
 			Name = name,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(x, 0.31),
-			Size = UDim2.fromScale(0.56, 0.56),
-			SizeConstraint = Enum.SizeConstraint.RelativeYY,
-			BackgroundColor3 = Color3.fromRGB(10, 12, 16),
+			Position = onPanel(x, y),
+			Size = UDim2.fromOffset(diameter * PER, diameter * PER),
+			BackgroundColor3 = rgb(12, 13, 16),
 			BorderSizePixel = 0,
 		}, dash)
 		new("UICorner", { CornerRadius = UDim.new(1, 0) }, face)
-		new("UIStroke", { Color = Color3.fromRGB(150, 156, 168), Thickness = 3 }, face)
+		new("UIStroke", { Color = rgb(30, 32, 36), Thickness = 5 }, face)
+		-- A screw in each corner of the mount.
+		for _, corner in { { 0.03, 0.03 }, { 0.97, 0.03 }, { 0.03, 0.97 }, { 0.97, 0.97 } } do
+			local screw = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(corner[1], corner[2]),
+				Size = UDim2.fromOffset(7, 7),
+				BackgroundColor3 = rgb(150, 154, 162),
+				BorderSizePixel = 0,
+			}, face)
+			new("UICorner", { CornerRadius = UDim.new(1, 0) }, screw)
+			new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -2, 0, 1), Rotation = 35, BackgroundColor3 = rgb(50, 52, 58), BorderSizePixel = 0 }, screw)
+		end
+		return face
+	end
+	local function tick(face, angle, radius, length, thick, color)
+		return new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = polar(angle, radius),
+			Size = UDim2.fromScale(thick, length),
+			Rotation = angle,
+			BackgroundColor3 = color or WHITE,
+			BorderSizePixel = 0,
+		}, face)
+	end
+	local function arc(face, from, to, radius, thick, color)
+		for angle = from, to, 4 do
+			tick(face, angle, radius, thick, radius * math.rad(4) * 1.2, color)
+		end
+	end
+	local function words(face, text, position, size, color, rotation)
+		return new("TextLabel", {
+			Text = text,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = position,
+			Size = UDim2.fromOffset(120, size + 4),
+			Rotation = rotation or 0,
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			TextSize = size,
+			TextColor3 = color or WHITE,
+		}, face)
+	end
+	local function needle(face, length, thick, color, tail)
 		local holder = new("Frame", { Name = "Needle", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, face)
 		new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromScale(0.5, 0.08),
-			Size = UDim2.fromScale(0.045, 0.42),
-			BackgroundColor3 = Color3.fromRGB(240, 120, 60),
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.fromScale(0.5, 0.5 + (tail or 0.08)),
+			Size = UDim2.fromScale(thick, length + (tail or 0.08)),
+			BackgroundColor3 = color or WHITE,
 			BorderSizePixel = 0,
 		}, holder)
-		new("TextLabel", {
-			Name = "Label",
-			Text = name:upper(),
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromScale(0.5, 0.56),
-			Size = UDim2.fromScale(0.9, 0.14),
-			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamBold,
-			TextScaled = true,
-			TextColor3 = Color3.fromRGB(150, 160, 176),
-		}, face)
-		local value = new("TextLabel", {
-			Name = "Value",
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromScale(0.5, 0.7),
-			Size = UDim2.fromScale(0.7, 0.2),
-			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamBold,
-			TextScaled = true,
-			TextColor3 = Color3.new(1, 1, 1),
-		}, face)
-		dials[name] = { needle = holder, value = value }
+		return holder
 	end
-	dial("Speed", 0.12)
-	dial("Heading", 0.31)
-	dial("Height", 0.69)
-	dial("Fuel", 0.88)
+	local function cap(face, size, color)
+		local dot = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(size, size),
+			BackgroundColor3 = color or rgb(40, 42, 46),
+			BorderSizePixel = 0,
+		}, face)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
+	end
+	local panel = {}
+	local LEFT, MID, RIGHT, TOP, LOW, DIAL = EYE.X - 0.63, EYE.X, EYE.X + 0.63, 0.68, 0.07, 0.58
+
+	-- Airspeed: white, green and yellow arcs and a red line, as on the real thing.
+	local function speedAngle(speed)
+		return 30 + (math.clamp(speed, 20, 160) - 20) / 140 * 300
+	end
+	do
+		local face = gauge("Airspeed", LEFT, TOP, DIAL)
+		arc(face, speedAngle(35), speedAngle(70), 0.4, 0.035, WHITE)
+		arc(face, speedAngle(45), speedAngle(105), 0.455, 0.045, rgb(60, 190, 90))
+		arc(face, speedAngle(105), speedAngle(150), 0.455, 0.045, rgb(240, 200, 60))
+		tick(face, speedAngle(150), 0.44, 0.1, 0.03, rgb(230, 60, 50))
+		for speed = 20, 160, 10 do
+			tick(face, speedAngle(speed), 0.44, if speed % 20 == 0 then 0.09 else 0.05, 0.014)
+		end
+		for speed = 40, 160, 20 do
+			words(face, tostring(speed), polar(speedAngle(speed), 0.3), 13)
+		end
+		words(face, "AIRSPEED", UDim2.fromScale(0.5, 0.36), 9, rgb(170, 176, 186))
+		panel.speed = needle(face, 0.4, 0.03)
+		cap(face, 0.1)
+	end
+
+	-- Attitude: sky over ground behind a fixed pair of wings. The horizon is a gradient
+	-- with a hard edge, turned for bank and slid for pitch, so it stays inside the face.
+	do
+		local face = gauge("Attitude", MID, TOP, DIAL)
+		face.BackgroundColor3 = Color3.new(1, 1, 1)
+		local sky, ground = rgb(64, 150, 226), rgb(124, 82, 46)
+		panel.horizon = new("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, sky),
+				ColorSequenceKeypoint.new(0.492, sky),
+				ColorSequenceKeypoint.new(0.493, WHITE),
+				ColorSequenceKeypoint.new(0.507, WHITE),
+				ColorSequenceKeypoint.new(0.508, ground),
+				ColorSequenceKeypoint.new(1, ground),
+			}),
+		}, face)
+		panel.roll = new("Frame", { Name = "Roll", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, face)
+		panel.ladder = new("Frame", { Name = "Ladder", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, panel.roll)
+		for _, pitch in { -10, 10 } do
+			new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5 - pitch * 0.012),
+				Size = UDim2.fromScale(0.2, 0.012),
+				BackgroundColor3 = WHITE,
+				BorderSizePixel = 0,
+			}, panel.ladder)
+		end
+		for _, bank in { -60, -30, -20, -10, 0, 10, 20, 30, 60 } do
+			tick(panel.roll, bank, 0.45, if bank % 30 == 0 then 0.09 else 0.05, 0.016)
+		end
+		tick(face, 0, 0.36, 0.07, 0.04, ORANGE) -- the bank pointer
+		for _, side in { -1, 1 } do
+			new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5 + side * 0.2, 0.5),
+				Size = UDim2.fromScale(0.2, 0.035),
+				BackgroundColor3 = ORANGE,
+				BorderSizePixel = 0,
+			}, face)
+		end
+		cap(face, 0.06, ORANGE)
+	end
+
+	-- Altimeter: the long hand goes round once in a hundred, the short one in a thousand.
+	do
+		local face = gauge("Altimeter", RIGHT, TOP, DIAL)
+		for step = 0, 49 do
+			tick(face, step * 7.2, 0.44, if step % 5 == 0 then 0.09 else 0.045, 0.014)
+		end
+		for digit = 0, 9 do
+			words(face, tostring(digit), polar(digit * 36, 0.31), 14)
+		end
+		words(face, "ALT", UDim2.fromScale(0.5, 0.36), 9, rgb(170, 176, 186))
+		-- The pressure setting, in its little window.
+		local window = new("TextLabel", {
+			Text = "29.92",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.7, 0.5),
+			Size = UDim2.fromOffset(30, 12),
+			BackgroundColor3 = rgb(226, 226, 214),
+			BorderSizePixel = 0,
+			Font = Enum.Font.Code,
+			TextSize = 9,
+			TextColor3 = rgb(16, 16, 18),
+		}, face)
+		new("UICorner", { CornerRadius = UDim.new(0, 2) }, window)
+		panel.altShort = needle(face, 0.24, 0.05)
+		panel.altLong = needle(face, 0.4, 0.028)
+		cap(face, 0.1)
+	end
+
+	-- Turn coordinator: a little aeroplane that banks with the turn, over the ball.
+	do
+		local face = gauge("TurnCoordinator", LEFT, LOW, DIAL)
+		for _, angle in { -110, -90, 90, 110 } do
+			tick(face, angle, 0.43, 0.09, 0.022)
+		end
+		words(face, "L", polar(-118, 0.33), 12)
+		words(face, "R", polar(118, 0.33), 12)
+		words(face, "TURN COORDINATOR", UDim2.fromScale(0.5, 0.2), 7, rgb(170, 176, 186))
+		words(face, "2 MIN", UDim2.fromScale(0.5, 0.9), 7, rgb(170, 176, 186))
+		local tube = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.76),
+			Size = UDim2.fromScale(0.5, 0.11),
+			BackgroundColor3 = rgb(200, 204, 196),
+			BorderSizePixel = 0,
+		}, face)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, tube)
+		local ball = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.24, 1),
+			BackgroundColor3 = rgb(16, 16, 18),
+			BorderSizePixel = 0,
+		}, tube)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, ball)
+		panel.turn = new("Frame", { Name = "Plane", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, face)
+		new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.72, 0.03), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, panel.turn)
+		new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.03, 0.1), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, panel.turn)
+		cap(panel.turn, 0.1, WHITE)
+	end
+
+	-- Heading indicator: the compass card turns under a fixed aeroplane.
+	do
+		local face = gauge("Heading", MID, LOW, DIAL)
+		panel.card = new("Frame", { Name = "Card", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, face)
+		local marks = { [0] = "N", [90] = "E", [180] = "S", [270] = "W" }
+		for angle = 0, 350, 10 do
+			tick(panel.card, angle, 0.45, if angle % 30 == 0 then 0.09 else 0.05, 0.014)
+			if angle % 30 == 0 then
+				words(panel.card, marks[angle] or tostring(angle // 10), polar(angle, 0.32), 13, nil, angle)
+			end
+		end
+		tick(face, 0, 0.44, 0.1, 0.03, ORANGE) -- the lubber line
+		new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.03, 0.3), BackgroundColor3 = ORANGE, BorderSizePixel = 0 }, face)
+		new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.47), Size = UDim2.fromScale(0.26, 0.03), BackgroundColor3 = ORANGE, BorderSizePixel = 0 }, face)
+		new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.62), Size = UDim2.fromScale(0.1, 0.025), BackgroundColor3 = ORANGE, BorderSizePixel = 0 }, face)
+	end
+
+	-- Vertical speed: level is at nine o'clock, climbing goes up and round.
+	do
+		local face = gauge("VerticalSpeed", RIGHT, LOW, DIAL)
+		for step = -15, 15 do
+			tick(face, 270 + step * 10, 0.44, if step % 5 == 0 then 0.09 else 0.045, 0.014)
+		end
+		for _, mark in { { 0, "0" }, { 50, "10" }, { 100, "20" }, { 150, "30" }, { -50, "10" }, { -100, "20" }, { -150, "30" } } do
+			words(face, mark[2], polar(270 + mark[1], 0.31), 12)
+		end
+		words(face, "UP", UDim2.fromScale(0.36, 0.38), 8, rgb(170, 176, 186))
+		words(face, "DN", UDim2.fromScale(0.36, 0.62), 8, rgb(170, 176, 186))
+		words(face, "VERTICAL SPEED", UDim2.fromScale(0.62, 0.5), 6, rgb(170, 176, 186))
+		panel.vsi = needle(face, 0.4, 0.03)
+		cap(face, 0.1)
+	end
+
+	-- The middle of the panel: warning lamps, a GPS that knows where the flight is
+	-- going, and a radio.
+	local function box(name, x, y, width, height, color)
+		local frame = new("Frame", {
+			Name = name,
+			AnchorPoint = Vector2.new(0, 0),
+			Position = onPanel(x, y),
+			Size = UDim2.fromOffset(width * PER, height * PER),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+		}, dash)
+		new("UICorner", { CornerRadius = UDim.new(0, 5) }, frame)
+		return frame
+	end
+	local function line(parent, y, height, size, color, text, align)
+		return new("TextLabel", {
+			Text = text or "",
+			Position = UDim2.new(0, 8, y, 0),
+			Size = UDim2.new(1, -16, height, 0),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.Code,
+			TextSize = size,
+			TextColor3 = color,
+			TextXAlignment = align or Enum.TextXAlignment.Left,
+		}, parent)
+	end
+	local STACK, STACK_WIDE = -0.12, 0.86
+	panel.lamps = {}
+	for index, lamp in { { "LOW FUEL", rgb(235, 60, 50) }, { "ICE", rgb(110, 200, 255) }, { "STORM", rgb(245, 180, 50) } } do
+		local frame = box(lamp[1], STACK + (index - 1) * (STACK_WIDE / 3) + 0.01, 0.96, STACK_WIDE / 3 - 0.02, 0.1, rgb(26, 28, 32))
+		local label = new("TextLabel", { Text = lamp[1], Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = rgb(70, 72, 78) }, frame)
+		panel.lamps[index] = { frame = frame, label = label, color = lamp[2], lit = false }
+	end
+	local gps = box("Gps", STACK, 0.83, STACK_WIDE, 0.43, rgb(20, 22, 26))
+	local screen = new("Frame", { Position = UDim2.new(0, 6, 0, 6), Size = UDim2.new(1, -12, 1, -12), BackgroundColor3 = rgb(8, 22, 30), BorderSizePixel = 0 }, gps)
+	panel.gpsName = line(screen, 0.04, 0.3, 17, rgb(120, 240, 170))
+	panel.gpsLine = line(screen, 0.36, 0.28, 14, rgb(120, 220, 255))
+	panel.gpsTime = line(screen, 0.66, 0.28, 14, rgb(120, 220, 255))
+	local radio = box("Radio", STACK, 0.37, STACK_WIDE, 0.15, rgb(20, 22, 26))
+	line(radio, 0, 1, 14, rgb(255, 150, 60), "COM 122.80")
+	line(radio, 0, 1, 14, rgb(255, 150, 60), "NAV 113.90", Enum.TextXAlignment.Right)
+	words(dash, "THROTTLE", onPanel(0.12, -0.03), 7, rgb(210, 214, 220))
+	words(dash, "MIXTURE", onPanel(0.42, -0.03), 7, rgb(210, 214, 220))
+
+	-- The engine's side: fuel and revs nearest the pilot (clear of the touch buttons),
+	-- then oil, and a clock that times the flight.
+	local function rpmAngle(revs)
+		return -135 + math.clamp(revs, 0, 35) / 35 * 270
+	end
+	do
+		local face = gauge("Tachometer", 1.22, LOW, 0.52)
+		arc(face, rpmAngle(21), rpmAngle(25), 0.45, 0.045, rgb(60, 190, 90))
+		tick(face, rpmAngle(27), 0.44, 0.1, 0.03, rgb(230, 60, 50))
+		for revs = 0, 35 do
+			if revs % 5 == 0 then
+				tick(face, rpmAngle(revs), 0.44, 0.09, 0.016)
+				words(face, tostring(revs), polar(rpmAngle(revs), 0.3), 11)
+			end
+		end
+		words(face, "RPM", UDim2.fromScale(0.5, 0.66), 9, rgb(170, 176, 186))
+		words(face, "x100", UDim2.fromScale(0.5, 0.76), 7, rgb(170, 176, 186))
+		panel.tach = needle(face, 0.4, 0.03)
+		-- The twin's second engine has a needle of its own.
+		panel.tachRight = needle(face, 0.4, 0.03, ORANGE)
+		panel.tachRight.Visible = false
+		cap(face, 0.1)
+	end
+	do
+		local face = gauge("Fuel", 1.22, TOP, 0.52)
+		arc(face, -60, -36, 0.45, 0.045, rgb(230, 60, 50))
+		for _, mark in { { -60, "E" }, { 0, "1/2" }, { 60, "F" } } do
+			tick(face, mark[1], 0.44, 0.09, 0.016)
+			words(face, mark[2], polar(mark[1], 0.29), 11)
+		end
+		tick(face, -30, 0.44, 0.05, 0.014)
+		tick(face, 30, 0.44, 0.05, 0.014)
+		words(face, "FUEL", UDim2.fromScale(0.5, 0.7), 9, rgb(170, 176, 186))
+		panel.fuel = needle(face, 0.4, 0.03)
+		cap(face, 0.1)
+	end
+	do
+		local face = gauge("Oil", 1.84, TOP, 0.52)
+		for _, half in { { -1, "TEMP" }, { 1, "PRESS" } } do
+			local side = half[1]
+			arc(face, side * 60, side * 110, 0.45, 0.045, rgb(60, 190, 90))
+			tick(face, side * 40, 0.44, 0.09, 0.016)
+			tick(face, side * 140, 0.44, 0.09, 0.03, rgb(230, 60, 50))
+			words(face, half[2], UDim2.fromScale(0.5 + side * 0.2, 0.84), 7, rgb(170, 176, 186))
+			needle(face, 0.36, 0.025, WHITE, 0).Rotation = side * 84
+		end
+		words(face, "OIL", UDim2.fromScale(0.5, 0.2), 9, rgb(170, 176, 186))
+		cap(face, 0.08)
+	end
+	local clock = box("Clock", 1.6, 0.21, 0.48, 0.28, rgb(20, 22, 26))
+	line(clock, 0.04, 0.3, 9, rgb(170, 176, 186), "FLIGHT TIME", Enum.TextXAlignment.Center)
+	panel.clock = line(clock, 0.34, 0.6, 22, rgb(255, 150, 60), "0:00", Enum.TextXAlignment.Center)
+
+	-- Along the bottom: the magneto key and the switches under the flight instruments,
+	-- the flap marks beside the lever, and the circuit breakers on the right.
+	do
+		local grey = rgb(210, 214, 220)
+		local key = gauge("Magnetos", -1.88, -0.36, 0.2)
+		for index, mark in { "OFF", "R", "L", "BOTH" } do
+			local angle = -75 + (index - 1) * 50
+			tick(key, angle, 0.44, 0.1, 0.04)
+			words(dash, mark, onPanel(-1.88 + 0.155 * math.sin(math.rad(angle)), -0.36 + 0.155 * math.cos(math.rad(angle))), 6, grey)
+		end
+		local slot = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.16, 0.62), Rotation = 75, BackgroundColor3 = rgb(196, 170, 96), BorderSizePixel = 0 }, key)
+		new("UICorner", { CornerRadius = UDim.new(0, 2) }, slot)
+		panel.switches = {}
+		for index, switch in { { "MASTER", rgb(214, 60, 52) }, { "ALT", rgb(214, 60, 52) }, { "PUMP", WHITE }, { "BCN", WHITE }, { "LAND", WHITE }, { "NAV", WHITE }, { "STRB", WHITE }, { "PITOT", WHITE } } do
+			local x = -1.6 + (index - 1) * 0.165
+			words(dash, switch[1], onPanel(x, -0.25), 6, grey)
+			local rocker = new("Frame", {
+				Name = switch[1],
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = onPanel(x, -0.29),
+				Size = UDim2.fromOffset(0.09 * PER, 0.17 * PER),
+				BackgroundColor3 = switch[2],
+				BorderSizePixel = 0,
+			}, dash)
+			new("UICorner", { CornerRadius = UDim.new(0, 3) }, rocker)
+			new("UIStroke", { Color = rgb(24, 26, 30), Thickness = 2 }, rocker)
+			-- A rocker that is on is pressed in at the top: the top half catches less light.
+			local shade = new("UIGradient", { Rotation = 90, Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, rgb(120, 120, 124)),
+				ColorSequenceKeypoint.new(0.5, rgb(150, 150, 154)),
+				ColorSequenceKeypoint.new(0.51, Color3.new(1, 1, 1)),
+				ColorSequenceKeypoint.new(1, rgb(215, 215, 218)),
+			}) }, rocker)
+			panel.switches[switch[1]] = { shade = shade, on = true }
+		end
+		words(dash, "FLAPS", onPanel(0.8, 0.24), 7, grey)
+		for _, mark in { { 0.15, "UP" }, { 0.03, "10" }, { -0.09, "20" }, { -0.21, "FULL" } } do
+			words(dash, mark[2], onPanel(0.93, mark[1]), 6, grey)
+		end
+		for index = 1, 12 do
+			local breaker = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = onPanel(0.74 + index * 0.115, -0.38),
+				Size = UDim2.fromOffset(15, 15),
+				BackgroundColor3 = rgb(20, 20, 22),
+				BorderSizePixel = 0,
+			}, dash)
+			new("UICorner", { CornerRadius = UDim.new(1, 0) }, breaker)
+			new("UIStroke", { Color = rgb(150, 154, 162), Thickness = 2 }, breaker)
+		end
+		words(dash, "CIRCUIT BREAKERS", onPanel(1.5, -0.28), 6, grey)
+		panel.placard = words(dash, "", onPanel(1.53, 1.0), 9, grey)
+		panel.placard.Size = UDim2.fromOffset(260, 13)
+	end
+	-- A rocker switch thrown on or off.
+	local function setSwitch(name, on)
+		local switch = panel.switches[name]
+		if switch.on ~= on then
+			switch.on = on
+			switch.shade.Rotation = if on then 90 else -90
+		end
+	end
+
+	-- The compass on the glareshield.
+	local compassGui = new("SurfaceGui", {
+		Name = "CockpitCompass",
+		Adornee = compassPart,
+		Face = Enum.NormalId.Back,
+		CanvasSize = Vector2.new(138, 78),
+		LightInfluence = 0,
+		ResetOnSpawn = false,
+		Enabled = false,
+	}, player.PlayerGui)
+	local compassText = new("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = rgb(10, 12, 14),
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 34,
+		TextColor3 = WHITE,
+		Text = "N",
+	}, compassGui)
+	new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0, 2, 1, 0), BackgroundColor3 = ORANGE, BackgroundTransparency = 0.4, BorderSizePixel = 0 }, compassText)
+
+	-- Sets every instrument from the plane's state.
+	local POINTS = { [0] = "N", [45] = "NE", [90] = "E", [135] = "SE", [180] = "S", [225] = "SW", [270] = "W", [315] = "NW" }
+	local revs, gpsAt = 0, 0
+	local function showPanel(planeCFrame, dt)
+		local heading = (math.deg(-state.yaw) % 360 + 360) % 360
+		local height = math.max(0, state.pos.Y)
+		panel.speed.Rotation = speedAngle(state.speed)
+		-- In a right bank the horizon tips the other way; nose up, it sinks.
+		local roll = math.deg(math.asin(math.clamp(planeCFrame.RightVector.Y, -1, 1)))
+		local sink = math.clamp(math.deg(math.asin(math.clamp(planeCFrame.LookVector.Y, -1, 1))), -16, 16) * 0.012
+		panel.roll.Rotation = roll
+		panel.ladder.Position = UDim2.fromScale(0.5, 0.5 + sink)
+		panel.horizon.Rotation = 90 + roll
+		panel.horizon.Offset = Vector2.new(-math.sin(math.rad(roll)), math.cos(math.rad(roll))) * sink
+		panel.altLong.Rotation = height % 100 * 3.6
+		panel.altShort.Rotation = height * 0.36
+		panel.turn.Rotation = state.turn * 22
+		panel.card.Rotation = -heading
+		panel.vsi.Rotation = 270 + math.clamp(state.climb / Config.ClimbRate, -1, 1) * 150
+		revs += ((if state.fuel <= 0 then 6 elseif state.boosting then 26.5 else 23.5) - revs) * math.min(1, 3 * dt)
+		panel.tach.Rotation = rpmAngle(revs)
+		panel.tachRight.Rotation = rpmAngle(revs * 0.985)
+		-- Pitot heat goes on with the first ice; the landing light for take-off and landing.
+		setSwitch("PITOT", (state.ice or 0) > 0.01 or state.pos.Y > Config.Icing.Level)
+		setSwitch("LAND", state.mode == "takeoff" or state.mode == "landing")
+		setSwitch("PUMP", state.mode == "takeoff" or state.mode == "landing")
+		local fuel = math.clamp(state.fuel / Config.FuelCapacity, 0, 1)
+		panel.fuel.Rotation = -60 + 120 * fuel
+		for index, lit in { fuel < 0.2, (state.ice or 0) > 0.01, state.inStorm == true } do
+			local lamp = panel.lamps[index]
+			if lamp.lit ~= lit then
+				lamp.lit = lit
+				lamp.frame.BackgroundColor3 = if lit then lamp.color else rgb(26, 28, 32)
+				lamp.label.TextColor3 = if lit then rgb(20, 20, 22) else rgb(70, 72, 78)
+			end
+		end
+		local now = os.clock()
+		if now - gpsAt > 0.25 then
+			gpsAt = now
+			local target = ctx.target and ctx.target()
+			if target then
+				local to = target.Center - state.pos
+				local distance = FlightModel.flatDistance(target.Center, state.pos)
+				local bearing = (math.deg(math.atan2(to.X, -to.Z)) % 360 + 360) % 360
+				local seconds = distance / math.max(20, state.speed)
+				panel.gpsName.Text = target.Town:upper()
+				panel.gpsLine.Text = string.format("BRG %03d  DIS %d", math.round(bearing) % 360, distance)
+				panel.gpsTime.Text = string.format("ETE %d:%02d", seconds // 60, seconds % 60)
+			else
+				panel.gpsName.Text = "NO FLIGHT PLAN"
+				panel.gpsLine.Text = ""
+				panel.gpsTime.Text = ""
+			end
+			local elapsed = live.mission.elapsed or 0
+			panel.clock.Text = string.format("%d:%02d", elapsed // 60, elapsed % 60)
+			local nearest = math.round(heading / 45) * 45 % 360
+			compassText.Text = if math.abs((heading - nearest + 180) % 360 - 180) < 8 then POINTS[nearest] else string.format("%02d", math.round(heading / 10) % 36)
+		end
+	end
 
 	-- The crates behind the seats, one for each animal aboard, each with its animal in
 	-- it, and a tag on the crate with the animal's name and how it is doing.
@@ -410,19 +897,11 @@ function Views.install(views, ctx, live)
 		local turn = if math.abs(views.turn - (if views.back then 1 else 0)) < 0.005 then (if views.back then 1 else 0) else views.turn
 		local frame = if still then CFrame.new(planeCFrame.Position) * CFrame.Angles(0, state.yaw, 0) else planeCFrame
 		if weight > 0.02 then
-			local eye = Vector3.new(0, 1.75, -2.6):Lerp(Vector3.new(0, 2.45, -2.3), turn) * SCALE
-			local seat = frame * CFrame.new(eye) * CFrame.Angles(0, math.pi * turn, 0) * CFrame.Angles(math.rad(-3 - 27 * turn), 0, 0)
+			local eye = EYE:Lerp(Vector3.new(0, 2.45, -2.3), turn) * SCALE
+			local seat = frame * CFrame.new(eye) * CFrame.Angles(0, math.pi * turn, 0) * CFrame.Angles(math.rad(-8 - 22 * turn), 0, 0)
 			view = view:Lerp(seat, weight)
 			fieldOfView += (78 - fieldOfView) * weight
-			local heading = (math.deg(-state.yaw) % 360 + 360) % 360
-			dials.Speed.needle.Rotation = -135 + 270 * math.clamp(state.speed / 160, 0, 1)
-			dials.Speed.value.Text = string.format("%d", state.speed)
-			dials.Heading.needle.Rotation = heading
-			dials.Heading.value.Text = string.format("%03d", math.round(heading) % 360)
-			dials.Height.needle.Rotation = -135 + 270 * math.clamp(state.pos.Y / Config.MaxAlt, 0, 1)
-			dials.Height.value.Text = string.format("%d", state.pos.Y)
-			dials.Fuel.needle.Rotation = -135 + 270 * math.clamp(state.fuel / Config.FuelCapacity, 0, 1)
-			dials.Fuel.value.Text = string.format("%d", math.ceil(state.fuel))
+			showPanel(planeCFrame, dt)
 		end
 		local hide = weight > 0.5
 		if hide ~= hidden then
@@ -435,6 +914,25 @@ function Views.install(views, ctx, live)
 			end
 			cabin.Parent = if hide then ctx.world else nil
 			dashGui.Enabled = hide
+			compassGui.Enabled = hide
+			-- The Kestrel's wing is overhead; the others' are below the windows.
+			local flown = live.logbook.Plane or "four"
+			local low, twin = flown ~= "four", flown == "twin"
+			for _, part in wings.high do
+				part.Transparency = if low then 1 else 0
+			end
+			for _, part in wings.low do
+				part.Transparency = if low then 0 else 1
+			end
+			for _, part in wings.twin do
+				part.Transparency = if twin then 0 else 1
+			end
+			panel.tachRight.Visible = twin
+			for _, plane in Config.Planes do
+				if plane.Key == flown then
+					panel.placard.Text = plane.Name:upper() .. "  -  DAY VFR"
+				end
+			end
 			if not hide then
 				clearCrates()
 				crates.key = ""
@@ -445,9 +943,24 @@ function Views.install(views, ctx, live)
 			for _, entry in cabinParts do
 				entry.part.CFrame = frame * entry.offset
 			end
-			local grip = frame * CFrame.new(Vector3.new(0, 0.22, -4.3) * SCALE) * CFrame.Angles(0, 0, -state.turn * math.rad(40)) * CFrame.new(0, 0, -state.climb / Config.ClimbRate * 0.2 * SCALE)
-			for _, entry in yoke do
-				entry.part.CFrame = grip * entry.offset
+			-- Pulled back to climb, turned to bank.
+			local pull = math.clamp(state.climb / Config.ClimbRate, -1, 1) * 0.2
+			for _, yoke in yokes do
+				local grip = frame * CFrame.new(Vector3.new(yoke.x, 0.1, -4.0 + pull) * SCALE) * CFrame.Angles(0, 0, -state.turn * math.rad(40))
+				for _, entry in yoke.parts do
+					entry.part.CFrame = grip * entry.offset
+				end
+			end
+			throttleIn += ((if state.boosting then 1 else 0.45) - throttleIn) * math.min(1, 5 * dt)
+			for _, lever in throttles do
+				local at = frame * CFrame.new(Vector3.new(lever.x, 0.1, -4.28 - throttleIn * 0.25) * SCALE)
+				for _, entry in lever.parts do
+					entry.part.CFrame = at * entry.offset
+				end
+			end
+			flapDown += ((if state.mode == "landing" then 1 elseif state.mode == "takeoff" then 0.33 else 0) - flapDown) * math.min(1, 2 * dt)
+			for _, entry in flap do
+				entry.part.CFrame = frame * CFrame.new(Vector3.new(0.8, 0.15 - flapDown * 0.36, -4.78) * SCALE) * entry.offset
 			end
 			local names = {}
 			for _, animal in live.mission.aboard do
