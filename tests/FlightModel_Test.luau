@@ -146,6 +146,56 @@ return function(t)
 		expect.near(s.vel.Z, -(cfg.CruiseSpeed + 10), 0.5)
 	end)
 
+	-- Higher up the wind blows harder; below WindAloft.From it is as it was rolled.
+	t.test("the wind is stronger aloft", function()
+		local weather = { wind = Vector3.new(2, 0, -10), cells = {} }
+		expect.equal(FM.windAt(cfg, weather, cfg.WindAloft.From - 20), weather.wind)
+		expect.near(FM.windAt(cfg, weather, cfg.WindAloft.To).Z, -10 * (1 + cfg.WindAloft.Gain), 0.01)
+		expect.near(FM.windAt(cfg, weather, cfg.WindAloft.To + 500).Z, -10 * (1 + cfg.WindAloft.Gain), 0.01)
+		local s = flying(Vector3.new(0, cfg.WindAloft.To, -1000), 0, weather)
+		s.ice = 0
+		run(s, DT)
+		expect.near(s.vel.Z, -(cfg.CruiseSpeed + 10 * (1 + cfg.WindAloft.Gain)), 1)
+	end)
+
+	-- Above the freezing level ice builds: slower, thirstier, and in the end the plane
+	-- sinks back into warmer air, where it melts.
+	t.test("ice builds above the freezing level and melts below it", function()
+		local icing = cfg.Icing
+		local low = flying()
+		run(low, 5)
+		expect.equal(low.ice, 0)
+		local s = flying(Vector3.new(0, icing.Level + 40, -1000))
+		run(s, icing.BuildSeconds / 2)
+		expect.near(s.ice, 0.5, 0.02)
+		expect.truthy(s.speed < cfg.CruiseSpeed * 0.95)
+		expect.near(s.pos.Y, icing.Level + 40, 0.5) -- still holding its height
+		local fuel = s.fuel
+		run(s, 1)
+		expect.truthy(fuel - s.fuel > 1.2) -- burning more than a clean plane's 1 a second
+		-- Held up there, the ice wins: the plane comes down however hard the pilot climbs.
+		run(s, icing.BuildSeconds, { steer = Vector2.new(0, 1), boost = false })
+		expect.truthy(s.pos.Y < icing.Level + 40)
+		s.fuel = cfg.FuelCapacity -- this is about ice, not about running dry
+		run(s, 40)
+		expect.truthy(s.pos.Y <= icing.Level + 0.5)
+		expect.truthy(s.ice < icing.HeavyAbove)
+		-- Down in warm air it all melts.
+		s.pos = Vector3.new(0, 100, -1000)
+		s.fuel = cfg.FuelCapacity
+		run(s, icing.MeltSeconds + 1)
+		expect.equal(s.ice, 0)
+		expect.near(s.speed, cfg.CruiseSpeed, 1)
+	end)
+
+	t.test("ice builds faster inside a storm", function()
+		local icing = cfg.Icing
+		local weather = { wind = Vector3.zero, cells = { { Center = Vector3.new(0, 0, -1500), Radius = 1000 } } }
+		local s = flying(Vector3.new(0, icing.Level + 40, -1000), 0, weather)
+		run(s, 2)
+		expect.near(s.ice, 2 / icing.BuildSeconds * icing.StormBuild, 0.03)
+	end)
+
 	-- The same seed must give the same mission, so a mission can be replayed.
 	t.test("rollWeather is repeatable for a seed and stays within the configured ranges", function()
 		local a = FM.rollWeather(cfg, Random.new(42))

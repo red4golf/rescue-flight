@@ -13,6 +13,9 @@ ShelterStaff.Looks = {
 	Home = { Skin = rgb(236, 188, 150), Hair = rgb(92, 58, 36), Vest = rgb(70, 150, 85), Shirt = rgb(240, 236, 226), Legs = rgb(54, 70, 104), Cap = false },
 	Remote = { Skin = rgb(160, 110, 78), Hair = rgb(34, 30, 30), Vest = rgb(196, 92, 48), Shirt = rgb(232, 222, 200), Legs = rgb(70, 62, 52), Cap = true },
 	Diversion = { Skin = rgb(206, 158, 118), Hair = rgb(196, 150, 70), Vest = rgb(60, 130, 160), Shirt = rgb(244, 244, 240), Legs = rgb(60, 60, 68), Cap = false },
+	Seal = { Skin = rgb(120, 84, 60), Hair = rgb(24, 22, 22), Vest = rgb(210, 80, 120), Shirt = rgb(246, 240, 232), Legs = rgb(46, 56, 80), Cap = true },
+	Cedar = { Skin = rgb(232, 190, 156), Hair = rgb(150, 70, 36), Vest = rgb(120, 96, 170), Shirt = rgb(226, 220, 204), Legs = rgb(80, 66, 54), Cap = false },
+	Drift = { Skin = rgb(180, 132, 94), Hair = rgb(230, 226, 220), Vest = rgb(226, 178, 60), Shirt = rgb(240, 244, 246), Legs = rgb(56, 76, 96), Cap = false },
 	-- The people an animal is flown to.
 	Adopter = { Skin = rgb(222, 170, 130), Hair = rgb(60, 40, 30), Vest = rgb(214, 170, 60), Shirt = rgb(214, 170, 60), Legs = rgb(60, 84, 130), Cap = false },
 	Child = { Skin = rgb(230, 182, 142), Hair = rgb(150, 90, 40), Vest = rgb(220, 90, 90), Shirt = rgb(250, 240, 230), Legs = rgb(70, 100, 150), Cap = false },

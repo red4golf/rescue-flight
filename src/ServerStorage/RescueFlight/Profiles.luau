@@ -15,7 +15,9 @@ function Profiles.key(userId)
 end
 
 function Profiles.new(cfg, Logbook, store)
-	return setmetatable({ cfg = cfg, Logbook = Logbook, store = store, sessions = {} }, Profiles)
+	-- owed: coins for pilots who are not in the game and whose saved logbook could not
+	-- be reached, by user ID, until they next load here.
+	return setmetatable({ cfg = cfg, Logbook = Logbook, store = store, sessions = {}, owed = {} }, Profiles)
 end
 
 -- Loads a pilot's logbook, or starts a new one. Returns the logbook, whether
@@ -38,6 +40,11 @@ function Profiles:load(userId)
 	self.sessions[userId] = session
 	local fresh = self.Logbook.hear(self.cfg, session.book, true)
 	session.dirty = #fresh > 0
+	if self.owed[userId] then
+		session.book.Coins += self.owed[userId]
+		self.owed[userId] = nil
+		session.dirty = true
+	end
 	return session.book, session.stored, fresh
 end
 
@@ -102,13 +109,40 @@ function Profiles:plane(userId, key, owned)
 	return session.book
 end
 
--- Gives a pilot coins: a team request's bonus, or a test's in Studio. A pilot who has
--- left the game gets nothing.
+-- Gives a pilot coins: a team request's bonus, or a test's in Studio. For a pilot who
+-- has left the game they are added to the saved logbook, or failing that kept until
+-- the pilot next loads here. (This yields when it has to reach the store.)
 function Profiles:grant(userId, coins)
+	if type(coins) ~= "number" or coins ~= coins then
+		return
+	end
+	coins = math.floor(coins)
 	local session = self.sessions[userId]
-	if session and type(coins) == "number" then
-		session.book.Coins = math.max(0, session.book.Coins + math.floor(coins))
+	if session then
+		session.book.Coins = math.max(0, session.book.Coins + coins)
 		session.dirty = true
+		return
+	end
+	local written = false
+	if self.store then
+		pcall(function()
+			self.store:UpdateAsync(Profiles.key(userId), function(raw)
+				if type(raw) ~= "table" then
+					return nil -- nothing saved yet: leave it alone
+				end
+				raw.Coins = math.max(0, (tonumber(raw.Coins) or 0) + coins)
+				written = true
+				return raw, { userId }
+			end)
+		end)
+	end
+	-- They may have come back while the store was being reached.
+	session = self.sessions[userId]
+	if session then
+		session.book.Coins = math.max(0, session.book.Coins + coins)
+		session.dirty = session.dirty or not written
+	elseif not written then
+		self.owed[userId] = (self.owed[userId] or 0) + coins
 	end
 end
 

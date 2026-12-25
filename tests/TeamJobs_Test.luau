@@ -33,6 +33,13 @@ return function(t)
 			expect.equal(#jobs:view(), 2)
 			expect.equal(#relay.Stops, 3)
 			expect.equal(#big.Stops, 2)
+			-- No leg of either is longer than one pilot is asked to fly.
+			for _, job in { relay, big } do
+				for leg = 1, #job.Stops - 1 do
+					local from, to = Requests.stripNamed(cfg, job.Stops[leg]), Requests.stripNamed(cfg, job.Stops[leg + 1])
+					expect.truthy(((from.Center - to.Center) * Vector3.new(1, 0, 1)).Magnitude <= cfg.MaxLeg)
+				end
+			end
 			expect.equal(#big.Waiting[1], cfg.Team.BigAnimals)
 			expect.truthy(#relay.Waiting[1] >= 1)
 			for _, name in relay.Waiting[1] do
@@ -145,6 +152,23 @@ return function(t)
 		jobs:claim(101, big.Id, 1, "four", 2000)
 		jobs:claim(101, jobOf(jobs, "relay").Id, 1, "four", 2001)
 		expect.equal(#jobOf(jobs, "big").Waiting[1], big.Total)
+	end)
+
+	t.test("the view says who is carrying what", function()
+		local jobs = board()
+		local big = jobOf(jobs, "big")
+		expect.equal(#big.Loads, 0)
+		local first = jobs:claim(101, big.Id, 1, "four", 100)
+		local second = jobs:claim(55, big.Id, 1, "four", 100)
+		local loads = jobOf(jobs, "big").Loads
+		expect.equal(#loads, 2)
+		expect.equal(loads[1].Pilot, 55)
+		expect.equal(loads[2].Pilot, 101)
+		expect.equal(loads[1].Leg, 1)
+		expect.equal(table.concat(loads[1].Names, ","), table.concat(second.Animals, ","))
+		expect.equal(table.concat(loads[2].Names, ","), table.concat(first.Animals, ","))
+		jobs:finish(55, true, {}, 400)
+		expect.equal(#jobOf(jobs, "big").Loads, 1)
 	end)
 
 	t.test("refuses reports that could not be true", function()

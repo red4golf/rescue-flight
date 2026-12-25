@@ -73,6 +73,9 @@ local gateColors = {
 	Home = Color3.fromRGB(90, 230, 120),
 	Remote = Color3.fromRGB(255, 170, 60),
 	Diversion = Color3.fromRGB(90, 200, 255),
+	Seal = Color3.fromRGB(255, 120, 180),
+	Cedar = Color3.fromRGB(180, 130, 255),
+	Drift = Color3.fromRGB(235, 240, 255),
 }
 for _, strip in Config.Strips do
 	local folder = Instance.new("Folder")
@@ -259,6 +262,21 @@ local view = action("View", Enum.InputActionType.Bool)
 binding(view, "KeyboardBinding", { KeyCode = Enum.KeyCode.V })
 binding(view, "GamepadBinding", { KeyCode = Enum.KeyCode.DPadUp })
 binding(view, "TouchBinding", {})
+
+-- Looking back at the animals from the pilot's seat.
+local look = action("Look", Enum.InputActionType.Bool)
+binding(look, "KeyboardBinding", { KeyCode = Enum.KeyCode.R })
+binding(look, "GamepadBinding", { KeyCode = Enum.KeyCode.DPadDown })
+binding(look, "TouchBinding", {})
+
+-- Callouts to other pilots: the menu, and a number key for each line in it.
+local call = action("Call", Enum.InputActionType.Bool)
+binding(call, "KeyboardBinding", { KeyCode = Enum.KeyCode.C })
+binding(call, "GamepadBinding", { KeyCode = Enum.KeyCode.DPadLeft })
+binding(call, "TouchBinding", {})
+for index, key in { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six } do
+	binding(action("Call" .. index, Enum.InputActionType.Bool), "KeyboardBinding", { KeyCode = key })
+end
 
 inputs.Parent = ReplicatedStorage
 

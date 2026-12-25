@@ -51,6 +51,7 @@ local claimTeamJob = remote("RemoteFunction", "ClaimTeamJob")
 local finishTeamJob = remote("RemoteEvent", "FinishTeamJob")
 local teamNews = remote("RemoteEvent", "TeamNews")
 local pose = remote("UnreliableRemoteEvent", "Pose")
+local callout = remote("RemoteEvent", "Callout")
 remotes.Parent = shared
 
 -- Returns the pilot's logbook, whether it is being saved, and the flights that news
@@ -89,9 +90,17 @@ choosePlane.OnServerInvoke = planeRequest(true)
 local teamJobs = TeamJobs.new(Config, Requests, Random.new())
 teamJobs:refill(os.time())
 
+-- The open jobs, with the name of each pilot who has animals in the air.
 getTeamJobs.OnServerInvoke = function()
 	teamJobs:refill(os.time())
-	return teamJobs:view()
+	local list = teamJobs:view()
+	for _, job in list do
+		for _, load in job.Loads do
+			local pilot = Players:GetPlayerByUserId(load.Pilot)
+			load.Name = if pilot then pilot.DisplayName elseif load.Pilot < 0 then "Test pilot" else "Another pilot"
+		end
+	end
+	return list
 end
 
 -- Gives the pilot a load from a job, to fly in the plane their logbook says they fly.
@@ -123,6 +132,11 @@ local function payTeam(result)
 		if helper then
 			profiles:grant(userId, result.Bonus)
 			teamNews:FireClient(helper, text, result.Bonus)
+		elseif userId > 0 then
+			-- Gone home before the job was done: the bonus goes into their saved logbook.
+			task.spawn(function()
+				profiles:grant(userId, result.Bonus)
+			end)
 		end
 	end
 	teamJobs:refill(os.time())
@@ -134,7 +148,7 @@ end)
 
 -- Other pilots' planes. Each client sends where its plane is; the server checks it is
 -- a place a plane could be and passes it on, no more often than the game sends them.
-local lastPose = {}
+local lastPose, lastWhere, lastCall = {}, {}, {}
 local bounds = Config.MapBounds
 pose.OnServerEvent:Connect(function(player, where, key)
 	local now = os.clock()
@@ -149,9 +163,27 @@ pose.OnServerEvent:Connect(function(player, where, key)
 		return
 	end
 	lastPose[player] = now
+	lastWhere[player] = p
 	for _, other in Players:GetPlayers() do
 		if other ~= player then
 			pose:FireClient(other, player.UserId, player.DisplayName, where, key)
+		end
+	end
+end)
+
+-- Callouts: a pilot picks one of a few set things to say (Config.Team.Callouts), and
+-- the others are told, with where that pilot's plane was last seen. No words are sent,
+-- only which one, so there is nothing to filter.
+callout.OnServerEvent:Connect(function(player, index)
+	local now = os.clock()
+	if type(index) ~= "number" or not Config.Team.Callouts[index] or now - (lastCall[player] or -math.huge) < Config.Team.CalloutEvery then
+		return
+	end
+	lastCall[player] = now
+	local where = lastWhere[player] or Config.Strips[1].Center
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			callout:FireClient(other, player.UserId, player.DisplayName, index, where)
 		end
 	end
 end)
@@ -160,7 +192,10 @@ end)
 --   DebugGrant: gives that pilot the coins.
 --   DebugTeamHelp: a made-up pilot flies that leg of the open relay (or, with 0, a
 --     load of the big job), so that one tester can see a job shared.
+--   DebugTeamHold: the made-up pilot takes that leg's load (0: one of the big job's)
+--     and keeps it in the air.
 --   DebugGhost: while true, a made-up pilot's plane circles the first airfield.
+--   DebugGhostCall: the made-up pilot makes that callout, from beside the first airfield.
 if RunService:IsStudio() then
 	local function watch(player)
 		player:GetAttributeChangedSignal("DebugTeamHelp"):Connect(function()
@@ -179,6 +214,24 @@ if RunService:IsStudio() then
 						payTeam(result)
 					end
 				end
+			end
+		end)
+		player:GetAttributeChangedSignal("DebugTeamHold"):Connect(function()
+			local leg = player:GetAttribute("DebugTeamHold")
+			if type(leg) ~= "number" then
+				return
+			end
+			teamJobs:refill(os.time())
+			for _, job in teamJobs:view() do
+				if (job.Kind == "relay") == (leg > 0) then
+					teamJobs:claim(-1, job.Id, math.max(leg, 1), "four", os.time())
+				end
+			end
+		end)
+		player:GetAttributeChangedSignal("DebugGhostCall"):Connect(function()
+			local index = player:GetAttribute("DebugGhostCall")
+			if type(index) == "number" and Config.Team.Callouts[index] then
+				callout:FireClient(player, -1, "Test pilot", index, Config.Strips[1].Center + Vector3.new(260, 70, 0))
 			end
 		end)
 		player:GetAttributeChangedSignal("DebugGhost"):Connect(function()
@@ -210,7 +263,7 @@ end
 Players.PlayerRemoving:Connect(function(player)
 	-- Animals the pilot was carrying for a team request go back to wait.
 	teamJobs:release(player.UserId)
-	lastPose[player] = nil
+	lastPose[player], lastWhere[player], lastCall[player] = nil, nil, nil
 	profiles:release(player.UserId)
 end)
 

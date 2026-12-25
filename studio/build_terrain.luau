@@ -25,7 +25,7 @@ local BOTTOM = -28
 local PAD = 1.2 -- height of the flat ground around a runway
 local LOW_MAX = 17 -- tallest ground inside the flying area; Config.MinAlt is 25
 local bounds = Config.MapBounds
-local SEA = { MinX = -3600, MaxX = 3600, MinZ = -6100, MaxZ = 2400 }
+local SEA = { MinX = -4400, MaxX = 4400, MinZ = -6700, MaxZ = 3000 }
 
 local function forward(yaw)
 	return Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
@@ -65,7 +65,7 @@ end
 -- Low islets between the strips.
 local tries = 0
 local islets = 0
-while islets < 14 and tries < 400 do
+while islets < 18 and tries < 500 do
 	tries += 1
 	local radius = rng:NextNumber(70, 170)
 	local pos = Vector3.new(rng:NextNumber(bounds.MinX - 300, bounds.MaxX + 300), 0, rng:NextNumber(bounds.MinZ - 200, bounds.MaxZ + 200))
@@ -76,7 +76,7 @@ while islets < 14 and tries < 400 do
 end
 -- Tall islands on the horizon, well outside the map.
 local far = {
-	{ -3050, -700 }, { -3000, -2700 }, { -2700, -4900 }, { 300, -5600 }, { 2900, -4700 }, { 3050, -2300 }, { 2950, -200 }, { 1500, 1800 }, { -1700, 1850 },
+	{ -3650, -700 }, { -3600, -2700 }, { -3350, -5300 }, { 300, -6000 }, { 3550, -5100 }, { 3650, -2300 }, { 3550, -200 }, { 1700, 2250 }, { -1900, 2300 },
 }
 for index, at in far do
 	table.insert(islands, { Center = Vector3.new(at[1], 0, at[2]), Radius = rng:NextNumber(330, 480), Height = rng:NextNumber(90, 170), Base = 1, Tall = true, Seed = SEED + 500 + index * 7 })

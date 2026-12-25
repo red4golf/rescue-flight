@@ -29,7 +29,7 @@ local tarmac = Color3.fromRGB(78, 80, 88)
 local glass = Color3.fromRGB(46, 62, 84)
 local trunk = Color3.fromRGB(96, 72, 52)
 
--- What differs between the three airfields.
+-- What differs between the airfields.
 local styles = {
 	Home = {
 		Wall = Color3.fromRGB(226, 222, 210),
@@ -54,6 +54,29 @@ local styles = {
 		HangarWidth = 24,
 		Trees = "leafy",
 		TreeCount = 12,
+	},
+	Seal = {
+		Wall = Color3.fromRGB(232, 226, 214),
+		Roof = Color3.fromRGB(64, 74, 96),
+		Hangar = Color3.fromRGB(190, 122, 92),
+		HangarWidth = 24,
+		Trees = "leafy",
+		TreeCount = 8,
+	},
+	Cedar = {
+		Wall = Color3.fromRGB(150, 112, 80),
+		Roof = Color3.fromRGB(124, 62, 52),
+		Hangar = nil, -- another bush strip
+		Trees = "pine",
+		TreeCount = 18,
+	},
+	Drift = {
+		Wall = Color3.fromRGB(238, 232, 214),
+		Roof = Color3.fromRGB(214, 150, 70),
+		Hangar = Color3.fromRGB(150, 180, 170),
+		HangarWidth = 22,
+		Trees = "leafy",
+		TreeCount = 9,
 	},
 }
 

@@ -209,7 +209,8 @@ function Requests.roll(cfg, rng, fromName, weather, plane)
 	for _, pickup in cfg.Strips do
 		if pickup.Name ~= fromName then
 			for _, dropoff in cfg.Strips do
-				if dropoff.Name ~= pickup.Name then
+				local tooFar = flatDistance(pickup.Center, dropoff.Center) > (cfg.MaxLeg or math.huge)
+				if dropoff.Name ~= pickup.Name and not tooFar then
 					table.insert(routes, { pickup = pickup, dropoff = dropoff })
 				end
 			end

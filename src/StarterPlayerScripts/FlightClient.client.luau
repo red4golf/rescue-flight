@@ -69,7 +69,7 @@ end
 buildPlane(plane)
 
 -- The planes' and animals' textures are fetched at the start, so that none is first
--- seen plain.
+-- seen plain. One that fails to come is asked for again, twice.
 task.spawn(function()
 	local assets = {}
 	for _, name in { "PlaneMeshes", "AnimalModels" } do
@@ -78,9 +78,20 @@ task.spawn(function()
 			table.insert(assets, folder)
 		end
 	end
-	pcall(function()
-		game:GetService("ContentProvider"):PreloadAsync(assets)
-	end)
+	for attempt = 1, 3 do
+		local failed = false
+		pcall(function()
+			game:GetService("ContentProvider"):PreloadAsync(assets, function(_, status)
+				if status == Enum.AssetFetchStatus.Failure or status == Enum.AssetFetchStatus.TimedOut then
+					failed = true
+				end
+			end)
+		end)
+		if not failed then
+			break
+		end
+		task.wait(4 * attempt)
+	end
 end)
 
 local markers = {} -- strip name labels, made once the HUD exists
@@ -983,6 +994,13 @@ do
 			clearDisplay()
 			shownKey = entry.Key
 			views.display = PlaneModels.build(entry.Key, world, ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes"), Config.PlaneScale)
+			-- Under the hangar's lamps a white airframe glares: its paint is toned down.
+			for _, part in views.display do
+				if part.part:IsA("BasePart") then
+					local color = part.part.Color
+					part.part.Color = Color3.new(color.R * 0.68, color.G * 0.68, color.B * 0.68)
+				end
+			end
 		end
 		local owned = table.find(logbook.Planes, entry.Key) ~= nil
 		local flying = logbook.Plane == entry.Key
@@ -1589,14 +1607,14 @@ local function placeCrates(stripName, besidePlane, from, animals, arriving)
 				CanQuery = false,
 			}, crateFolder)
 		end
-		-- Standing still they face the runway.
 		local entry = {
 			instance = instance,
 			isModel = template ~= nil,
 			animal = animal,
 			index = index,
 			spot = spot,
-			facing = if besidePlane then -side else -FlightModel.right(strip.Yaw),
+			-- Beside the plane they watch it; at the shelter they face the runway.
+			facing = if besidePlane then ((planeSpot - spot) * Vector3.new(1, 0, 1)).Unit else -FlightModel.right(strip.Yaw),
 			mood = mission.request.Moods[animal.Name],
 			body = template and instance.PrimaryPart,
 			unitSize = template and instance.PrimaryPart.Size / instance:GetScale(),
@@ -2521,15 +2539,25 @@ local function updateHud(input)
 		local toTarget = target.Center - state.pos
 		local distance = FlightModel.flatDistance(target.Center, state.pos)
 		-- Time to the target at cruise speed, allowing for the wind along that line.
-		local windAlong = if distance > 1 then weather.wind:Dot(Vector3.new(toTarget.X, 0, toTarget.Z).Unit) else 0
+		local windAlong = if distance > 1 then FlightModel.windAt(Config, weather, state.pos.Y):Dot(Vector3.new(toTarget.X, 0, toTarget.Z).Unit) else 0
 		eta = distance / math.max(20, flightCfg.CruiseSpeed * FlightModel.speedFactor(state, flightCfg) + windAlong)
 		targetText.Text = string.format("%s: %d studs, about %d s", target.Town:upper(), distance, eta)
 	else
 		targetText.Text = ""
 	end
 
+	local icing = Config.Icing
 	if state.mode == "flying" and target then
-		if state.inStorm then
+		if state.ice > icing.HeavyAbove then
+			warnText.Text = string.format("TOO MUCH ICE: the plane is sinking. Get below %d to melt it", icing.Level)
+			warnText.TextColor3 = Color3.fromRGB(255, 110, 100)
+		elseif state.ice > 0.05 and state.pos.Y > icing.Level then
+			warnText.Text = string.format("ICE ON THE WINGS: slower and thirstier. Descend below %d to melt it", icing.Level)
+			warnText.TextColor3 = Color3.fromRGB(170, 220, 255)
+		elseif state.ice > 0.05 then
+			warnText.Text = "The ice is melting"
+			warnText.TextColor3 = Color3.fromRGB(170, 220, 255)
+		elseif state.inStorm then
 			warnText.Text = string.format("IN THE STORM: slower, and fuel burns %s times as fast", tostring(weather.burnFactor or Config.Storm.BurnFactor))
 			warnText.TextColor3 = Color3.fromRGB(255, 200, 90)
 		elseif eta > endurance then
@@ -2619,7 +2647,7 @@ local function updateHud(input)
 			cargoLine ..= (if cargoLine ~= "" then "\n" else "") .. "Waiting: " .. Requests.names(mission.waiting)
 		end
 	end
-	statusText.Text = string.format("Coins %d\nTime %d s, bonus %d\nWind %d, blowing north\n%s", math.floor(shownCoins + 0.5), mission.elapsed, timeBonus(), -weather.wind.Z, cargoLine)
+	statusText.Text = string.format("Coins %d\nTime %d s, bonus %d\nWind %d, blowing north\n%s", math.floor(shownCoins + 0.5), mission.elapsed, timeBonus(), -FlightModel.windAt(Config, weather, state.pos.Y).Z, cargoLine)
 
 	for name, label in markers do
 		local strip = stripsByName[name]
@@ -2704,6 +2732,7 @@ local coach = require(client:WaitForChild("Coach")).new({
 	stripsByName = stripsByName,
 	player = player,
 	state = state,
+	Config = Config,
 }, live)
 require(client:WaitForChild("Views")).install(views, {
 	Config = Config,
@@ -2715,6 +2744,9 @@ require(client:WaitForChild("Views")).install(views, {
 	actAction = actAction,
 	sounds = sounds,
 	button = button,
+	world = world,
+	shared = shared,
+	moodWord = moodWord,
 }, live)
 local ambient = require(client:WaitForChild("Ambient")).new(Config, world, greyBox)
 
@@ -2723,7 +2755,8 @@ task.spawn(function()
 	local folder = shared:WaitForChild("Remotes", 10)
 	local poseRemote = folder and folder:WaitForChild("Pose", 10)
 	local news = folder and folder:WaitForChild("TeamNews", 10)
-	if not poseRemote or not news then
+	local callRemote = folder and folder:WaitForChild("Callout", 10)
+	if not poseRemote or not news or not callRemote then
 		return
 	end
 	views.others = require(client:WaitForChild("Others")).new({
@@ -2733,7 +2766,20 @@ task.spawn(function()
 		remote = poseRemote,
 		map = map,
 		mapPoint = mapPoint,
-	})
+		worldLabel = worldLabel,
+		removeWorldLabel = removeWorldLabel,
+		gui = gui,
+		context = context,
+		callRemote = callRemote,
+		jobsRemote = folder:WaitForChild("GetTeamJobs"),
+		say = say,
+		sounds = sounds,
+		player = player,
+		state = state,
+		blocked = function()
+			return coach.card.Visible and coach.card.AnchorPoint.X == 0 -- the guide's card, when it is under the minimap
+		end,
+	}, live)
 	news.OnClientEvent:Connect(function(text, bonus)
 		if type(text) ~= "string" then
 			return
@@ -2805,6 +2851,7 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 	ambient.update(dt, state, mission, weather)
 	if views.others then
 		views.others.update(dt, planeCFrame, plane.Key)
+		views.others.updateTalk()
 		player:SetAttribute("OtherPilots", views.others.count())
 	end
 

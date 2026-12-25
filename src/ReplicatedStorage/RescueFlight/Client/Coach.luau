@@ -160,6 +160,8 @@ function Coach.new(ctx, live)
 				id, text = "tanks", how("Tap Tanks", "Press B", "Press F") .. " to carry less fuel on a short hop: the plane flies faster, with less to spare for a storm."
 			elseif not seen.cockpit and state.mode == "flying" then
 				id, text = "cockpit", how("Tap Cockpit", "Press D-pad up", "Press V") .. " to fly from the pilot's seat."
+			elseif not seen.height and state.mode == "flying" and live.logbook.Flights >= 2 then
+				id, text = "height", string.format("The wind is stronger higher up: climb when it is behind you, stay low against it. Above %d, ice builds on the wings.", ctx.Config.Icing.Level)
 			end
 		end
 		if not id then
@@ -170,6 +172,7 @@ function Coach.new(ctx, live)
 		return text
 	end
 
+	coach.card = card
 	function coach.update()
 		local step, text, target = coachState.step()
 		local tip = nil
@@ -206,7 +209,9 @@ function Coach.new(ctx, live)
 		end
 		local short = live.mission.phase ~= "board" and workspace.CurrentCamera.ViewportSize.Y / hudScale.Scale < 560
 		local position = if short
-			then UDim2.new(1, -16, 0, 56 + math.ceil(statusText.TextBounds.Y / hudScale.Scale) + 10) -- TextBounds is in screen pixels
+			-- TextBounds is in screen pixels. With animals aboard the Treat button is in that
+			-- corner, so the card keeps to the left of it.
+			then UDim2.new(1, if #live.mission.aboard > 0 then -156 else -16, 0, 56 + math.ceil(statusText.TextBounds.Y / hudScale.Scale) + 10)
 			else UDim2.fromOffset(16, 56 + map.Size.Y.Offset + 8)
 		if card.Position ~= position then
 			card.AnchorPoint = Vector2.new(if short then 1 else 0, 0)

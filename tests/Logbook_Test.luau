@@ -211,6 +211,34 @@ return function(t)
 		expect.equal(second:plane(12345, "four", true), nil)
 	end)
 
+	t.test("coins granted to a pilot who has left are in their logbook when they come back", function()
+		local store = { data = {} }
+		function store:GetAsync(key) return self.data[key] end
+		function store:UpdateAsync(key, callback)
+			local http = game:GetService("HttpService")
+			local value = callback(self.data[key])
+			if value ~= nil then
+				self.data[key] = http:JSONDecode(http:JSONEncode(value))
+			end
+		end
+		local profiles = Profiles.new(cfg, Logbook, store)
+		profiles:load(9)
+		profiles:grant(9, 100)
+		profiles:release(9)
+		profiles:grant(9, 60) -- saved before: goes into the store
+		expect.equal(store.data[Profiles.key(9)].Coins, 160)
+		expect.equal(profiles:load(9).Coins, 160)
+		profiles:grant(77, 60) -- never saved: kept until they load here
+		expect.equal(store.data[Profiles.key(77)], nil)
+		expect.equal(profiles:load(77).Coins, 60)
+		expect.equal(profiles:load(77).Coins, 60)
+		-- With no store at all, the coins still wait for the pilot.
+		local offline = Profiles.new(cfg, Logbook, nil)
+		offline:grant(5, 60)
+		offline:grant(5, 60)
+		expect.equal(offline:load(5).Coins, 120)
+	end)
+
 	t.test("a big group flown in the six-seater is accepted", function()
 		local four = { { Name = "Biscuit", Mood = "playful", Calm = 1 }, { Name = "Clover", Mood = "playful", Calm = 1 }, { Name = "Pepper", Mood = "playful", Calm = 1 }, { Name = "Juniper", Mood = "playful", Calm = 1 }, { Name = "Olive", Mood = "playful", Calm = 1 } }
 		local entry = Logbook.cleanEntry(cfg, flight({ Reason = "overcrowded", Animals = four, Payout = 1e9 }))

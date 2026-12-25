@@ -45,6 +45,16 @@ local Config = {
 		CrosswindMax = 6,
 	},
 
+	-- Height. Above WindAloft.From the wind picks up, until at WindAloft.To it blows
+	-- (1 + Gain) times as hard: worth climbing for with the wind behind, and worth
+	-- staying low against it. But above Icing.Level ice builds on the wings (in
+	-- BuildSeconds, StormBuild times as fast inside a storm) and melts again below it (in
+	-- MeltSeconds). Ice takes up to SpeedLoss of the plane's speed and adds up to BurnGain
+	-- to its fuel burn; past HeavyAbove the plane cannot hold its height, and sinks at up
+	-- to SinkRate until it is down in warmer air.
+	WindAloft = { From = 120, To = 300, Gain = 1 },
+	Icing = { Level = 210, BuildSeconds = 14, StormBuild = 2, MeltSeconds = 7, SpeedLoss = 0.3, BurnGain = 0.6, HeavyAbove = 0.8, SinkRate = 14 },
+
 	-- Landing assist
 	GateDistances = { 400, 750, 1100 }, -- from the runway threshold
 	GateClearance = 800, -- no gate is built this close to another strip
@@ -63,6 +73,9 @@ local Config = {
 	-- MaxTrips is how many loads the request may need; each trip after the first adds
 	-- ExtraTripPay. ScaredChance is how likely each animal is to start out scared.
 	RequestCount = 3,
+	-- The longest hop, pickup to drop-off, that one pilot is asked to fly with animals
+	-- aboard. Towns farther apart than this are joined by a relay (Team).
+	MaxLeg = 3800,
 	ParFactor = 2,
 	ExtraTripPay = 40,
 	Reasons = {
@@ -94,13 +107,18 @@ local Config = {
 	ExtraAnimalPay = 20,
 
 	-- Team requests: jobs every pilot in the server shares (see TeamJobs on the server).
-	-- A relay takes animals across all three airfields a leg at a time; a big job is
+	-- A relay takes animals between two airfields by way of a third, a leg at a time; a big job is
 	-- BigAnimals animals leaving one shelter, each pilot taking what their plane holds.
 	-- Each load pays as a request for the job's reason, and when the last animal arrives
 	-- every pilot who carried one gets Bonus coins. A load not reported back within
 	-- ClaimSeconds goes back to wait. Planes of other pilots are sent PoseRate times a
 	-- second and forgotten after PoseTimeout seconds of silence.
-	Team = { Bonus = 60, ClaimSeconds = 900, BigAnimals = 7, RelayReason = "adoption", BigReason = "overcrowded", Color = Color3.fromRGB(150, 105, 200), PoseRate = 8, PoseTimeout = 3 },
+	Team = { Bonus = 60, ClaimSeconds = 900, BigAnimals = 7, RelayReason = "adoption", BigReason = "overcrowded", Color = Color3.fromRGB(150, 105, 200), PoseRate = 8, PoseTimeout = 3,
+		-- What one pilot can say to the others: one of these, and nothing else. Each is
+		-- shown with a ping on the map where the pilot is.
+		Callouts = { "I'll take the next leg", "Storm ahead", "Clear skies here", "Need a hand with this one", "On my way", "Thank you!" },
+		CalloutEvery = 3, -- seconds between one pilot's callouts
+		PingSeconds = 8 },
 
 	-- Temperament. A scared animal settles over SettleSeconds of clear air, gently flown;
 	-- a storm unsettles any animal by StormUnsettle a second, and a rough landing by
@@ -199,6 +217,11 @@ local Config = {
 		{ Name = "Home", Town = "Gull Harbor", Label = "G", Center = Vector3.new(0, 0, 0), Yaw = 0, Length = 400, Width = 60 },
 		{ Name = "Remote", Town = "Pine Ridge", Label = "P", Center = Vector3.new(600, 0, -3600), Yaw = math.rad(25), Length = 400, Width = 60 },
 		{ Name = "Diversion", Town = "Otter Creek", Label = "O", Center = Vector3.new(-1100, 0, -1500), Yaw = math.rad(30), Length = 400, Width = 60 },
+		-- Three more: one south of where the storm front lies, two north of it. Each is
+		-- far enough from the front (Weather) that no storm ever sits on its runway.
+		{ Name = "Seal", Town = "Seal Rock", Label = "S", Center = Vector3.new(1700, 0, -800), Yaw = math.rad(75), Length = 400, Width = 60 },
+		{ Name = "Cedar", Town = "Cedar Bay", Label = "C", Center = Vector3.new(-1300, 0, -3500), Yaw = 0, Length = 400, Width = 60 },
+		{ Name = "Drift", Town = "Driftwood Key", Label = "D", Center = Vector3.new(1900, 0, -3600), Yaw = math.rad(-20), Length = 400, Width = 60 },
 	},
 	-- The logbook keeps the newest MaxEntries flights in full; totals remember the rest.
 	-- The server refuses flights reported less than MinSecondsBetween apart.
@@ -206,7 +229,7 @@ local Config = {
 	-- NewsAfterFlights more flights, or the next time they come back to play.
 	Logbook = { MaxEntries = 40, MinSecondsBetween = 20, NewsAfterFlights = 1, StoreName = "RescueFlightPilots" },
 
-	MapBounds = { MinX = -1900, MaxX = 1900, MinZ = -4300, MaxZ = 700 },
+	MapBounds = { MinX = -2400, MaxX = 2400, MinZ = -4600, MaxZ = 900 },
 }
 
 return Config

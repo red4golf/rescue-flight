@@ -69,15 +69,30 @@ return function(t)
 		expect.falsy(Requests.crossesStorm(FM.calmWeather(), Vector3.new(0, 0, 0), Vector3.new(0, 0, -2000)))
 	end)
 
-	-- The front lies between Home and Remote, so that route is marked and Home to Diversion is not.
+	-- The front lies between Home and Remote, so that route is marked; the strips south of
+	-- the front are not cut off from Home by it.
 	t.test("marks the requests whose route crosses the front", function()
 		local weather = FM.rollWeather(cfg, Random.new(3))
 		for seed = 1, 20 do
 			for _, request in Requests.roll(cfg, Random.new(seed), "Home", weather) do
 				if request.Pickup == "Remote" then
 					expect.truthy(request.Stormy)
-				elseif request.Dropoff == "Home" then
+				elseif (request.Pickup == "Diversion" or request.Pickup == "Seal") and request.Dropoff == "Home" then
 					expect.falsy(request.Stormy)
+				end
+			end
+		end
+	end)
+
+	-- Towns too far apart for one hop are left to the relays.
+	t.test("no request asks for a loaded hop longer than MaxLeg", function()
+		for _, strip in cfg.Strips do
+			for seed = 1, 20 do
+				local requests = Requests.roll(cfg, Random.new(seed), strip.Name)
+				expect.equal(#requests, cfg.RequestCount)
+				for _, request in requests do
+					local leg = FM.flatDistance(Requests.stripNamed(cfg, request.Pickup).Center, Requests.stripNamed(cfg, request.Dropoff).Center)
+					expect.truthy(leg <= cfg.MaxLeg)
 				end
 			end
 		end

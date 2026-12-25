@@ -82,9 +82,30 @@ function TeamJobs:add(kind)
 	if #animals == 0 then
 		return nil
 	end
-	local stops = { strips[1].Name, strips[2].Name }
+	local function apart(a, b)
+		return ((a.Center - b.Center) * Vector3.new(1, 0, 1)).Magnitude
+	end
+	local first, last = strips[1], strips[2]
+	local stops
 	if kind == "relay" then
-		table.insert(stops, strips[3].Name)
+		-- The hand-over is at whichever other strip makes the longer leg shortest.
+		local middle
+		for index = 3, #strips do
+			local strip = strips[index]
+			if not middle or math.max(apart(first, strip), apart(strip, last)) < math.max(apart(first, middle), apart(middle, last)) then
+				middle = strip
+			end
+		end
+		stops = { first.Name, middle.Name, last.Name }
+	else
+		-- Everyone flies this one direct, so the towns are within one hop of each other.
+		for index = 2, #strips do
+			if apart(first, strips[index]) <= (cfg.MaxLeg or math.huge) then
+				last = strips[index]
+				break
+			end
+		end
+		stops = { first.Name, last.Name }
 	end
 	local job = {
 		Id = self.nextId,
@@ -256,10 +277,14 @@ function TeamJobs:view()
 	local list = {}
 	for _, job in self.jobs do
 		if not job.Done then
-			local flying = 0
-			for _, load in job.Flying do
+			local flying, loads = 0, {}
+			for userId, load in job.Flying do
 				flying += #load.Names
+				table.insert(loads, { Pilot = userId, Leg = load.Leg, Names = table.clone(load.Names) })
 			end
+			table.sort(loads, function(a, b)
+				return a.Pilot < b.Pilot
+			end)
 			local waiting = {}
 			for leg, names in job.Waiting do
 				waiting[leg] = table.clone(names)
@@ -271,6 +296,7 @@ function TeamJobs:view()
 				Stops = table.clone(job.Stops),
 				Waiting = waiting,
 				Flying = flying,
+				Loads = loads, -- who has which animals in the air, and on which leg
 				Delivered = #job.Delivered,
 				Total = job.Total,
 				Moods = table.clone(job.Moods),

@@ -1,6 +1,8 @@
 -- Arcade flight model for the grey-box prototype.
 -- Pure state stepping: no instances, no input reading, no rendering.
 -- Modes: parked, takeoff, flying, landing (assist), gliding (out of fuel).
+-- Hazards: storm cells (slower, thirstier), wind (stronger with height), ice on the
+-- wings above the freezing level, and running out of fuel.
 
 local FlightModel = {}
 
@@ -72,6 +74,16 @@ function FlightModel.inStorm(weather, pos)
 	return false
 end
 
+-- The wind at a height: it blows harder higher up (cfg.WindAloft).
+function FlightModel.windAt(cfg, weather, height)
+	local aloft = cfg.WindAloft
+	if not aloft then
+		return weather.wind
+	end
+	local rise = math.clamp((height - aloft.From) / (aloft.To - aloft.From), 0, 1)
+	return weather.wind * (1 + aloft.Gain * rise)
+end
+
 function FlightModel.new(cfg, weather)
 	local home = cfg.Strips[1]
 	local start = home.Center - forward(home.Yaw) * (home.Length / 4)
@@ -92,6 +104,7 @@ function FlightModel.new(cfg, weather)
 		vel = Vector3.zero,
 		weather = weather or FlightModel.calmWeather(),
 		inStorm = false,
+		ice = 0, -- on the wings: 0 is none, 1 is all they can carry
 		boosting = false,
 		captureLock = 0,
 		events = {},
@@ -277,15 +290,31 @@ local function stepFlying(s, input, dt, cfg)
 		targetSpeed *= storm.SpeedFactor
 	end
 	targetSpeed *= FlightModel.speedFactor(s, cfg)
+	-- Ice builds above the freezing level, faster in storm cloud, and melts below it.
+	local icing = cfg.Icing
+	local ice = s.ice or 0
+	if icing then
+		if s.pos.Y > icing.Level then
+			ice = math.min(1, ice + dt / icing.BuildSeconds * (if s.inStorm then icing.StormBuild else 1))
+		else
+			ice = math.max(0, ice - dt / icing.MeltSeconds)
+		end
+		s.ice = ice
+		targetSpeed *= 1 - icing.SpeedLoss * ice
+	end
 	s.speed = approach(s.speed, targetSpeed, cfg.SpeedResponse, dt)
 
 	s.turn = approach(s.turn, input.steer.X, 6, dt)
 	s.yaw -= s.turn * cfg.TurnRate * dt
 	s.climb = approach(s.climb, input.steer.Y * cfg.ClimbRate, 3, dt)
+	if icing and ice > icing.HeavyAbove then
+		-- Too much ice to hold height: the plane sinks, whatever the pilot asks.
+		s.climb = math.min(s.climb, -icing.SinkRate * (ice - icing.HeavyAbove) / (1 - icing.HeavyAbove))
+	end
 	s.roll = -s.turn * math.rad(40)
 	s.pitch = approach(s.pitch, s.climb / cfg.ClimbRate * math.rad(15), 5, dt)
 
-	s.vel = forward(s.yaw) * s.speed + s.weather.wind
+	s.vel = forward(s.yaw) * s.speed + FlightModel.windAt(cfg, s.weather, s.pos.Y)
 	local p = s.pos + s.vel * dt
 	local y = math.clamp(s.pos.Y + s.climb * dt, cfg.MinAlt, cfg.MaxAlt)
 	s.pos = Vector3.new(p.X, y, p.Z)
@@ -294,6 +323,9 @@ local function stepFlying(s, input, dt, cfg)
 	if s.inStorm then
 		-- A request can make the storm fiercer than usual (weather.burnFactor).
 		burn *= s.weather.burnFactor or storm.BurnFactor
+	end
+	if icing then
+		burn *= 1 + icing.BurnGain * ice
 	end
 	s.fuel -= burn * dt
 
@@ -380,6 +412,9 @@ end
 
 -- input = { steer = Vector2 (x right, y climb), boost = boolean }
 function FlightModel.step(s, input, dt, cfg)
+	if s.mode ~= "flying" and cfg.Icing and (s.ice or 0) > 0 then
+		s.ice = math.max(0, s.ice - dt / cfg.Icing.MeltSeconds) -- on the way down, or on the ground
+	end
 	if s.mode == "parked" then
 		stepParked(s, dt, cfg)
 	elseif s.mode == "takeoff" then
