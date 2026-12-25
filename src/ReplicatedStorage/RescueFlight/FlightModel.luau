@@ -176,7 +176,12 @@ local function findCapture(s, cfg)
 			local along = a.along
 			local lateral = math.abs(a.lateral)
 			local angle = math.abs(a.angle)
-			if along > -cfg.CaptureDistance and along < 0 and lateral < cfg.CaptureHalfWidth and angle < cfg.CaptureMaxAngle then
+			-- A plane already lined up is taken at once. One that is in the funnel but not
+			-- lined up is left to the pilot until the last chance, so there is time to make
+			-- it a smooth landing.
+			local smooth = lateral < cfg.SmoothHalfWidth and angle < cfg.SmoothMaxAngle
+			local inFunnel = along > -cfg.CaptureDistance and along < 0 and lateral < cfg.CaptureHalfWidth and angle < cfg.CaptureMaxAngle
+			if inFunnel and (smooth or along > -(cfg.CaptureLastChance or cfg.CaptureDistance)) then
 				local stop = strip.Center + fwd * (strip.Length / 4)
 				stop = Vector3.new(stop.X, cfg.GroundY, stop.Z)
 				local startDist = -(s.pos - stop):Dot(fwd)
@@ -189,7 +194,7 @@ local function findCapture(s, cfg)
 					startAlt = s.pos.Y,
 					startDist = startDist,
 					rollout = strip.Length * 0.6,
-					smooth = lateral < cfg.SmoothHalfWidth and angle < cfg.SmoothMaxAngle,
+					smooth = smooth,
 				}
 			end
 		end

@@ -43,6 +43,7 @@ local Config = {
 	GateDistances = { 400, 750, 1100 }, -- from the runway threshold
 	GateClearance = 800, -- no gate is built this close to another strip
 	CaptureDistance = 400, -- assist takes over inside the last gate
+	CaptureLastChance = 150, -- a plane not yet lined up is left alone until this close, to give the pilot time
 	CaptureHalfWidth = 90,
 	CaptureMaxAlt = 170,
 	CaptureMaxAngle = math.rad(40),

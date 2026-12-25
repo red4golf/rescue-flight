@@ -167,6 +167,15 @@ return function(t)
 		expect.equal(event(s, "landed").smooth, false)
 	end)
 
+	-- Off the centreline the assist waits, so the pilot has time to line up.
+	t.test("an off-centre plane is left to the pilot until the last chance", function()
+		-- 360 studs short of the threshold: inside the funnel, outside the last chance.
+		local s = flying(Vector3.new(cfg.SmoothHalfWidth + 30, 60, 560), 0)
+		run(s, 1)
+		expect.equal(s.mode, "flying")
+		expect.falsy(event(s, "captured"))
+	end)
+
 	-- Flying over a strip at height must not trigger a landing.
 	t.test("no capture above the capture altitude", function()
 		local s = onHomeApproach(0, cfg.CaptureMaxAlt + 30)

@@ -65,7 +65,7 @@ local function buildPlane(to)
 	for _, entry in planeParts do
 		entry.part:Destroy()
 	end
-	planeParts = PlaneModels.build(plane.Key, world)
+	planeParts = PlaneModels.build(plane.Key, world, ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes"))
 end
 buildPlane(plane)
 
@@ -225,6 +225,7 @@ new("UICorner", { CornerRadius = UDim.new(1, 0) }, stickKnob)
 -- Labels pinned to points in the world. They live in the HUD and are moved every
 -- frame, rather than being BillboardGuis.
 local worldLabels = {}
+local labelQueue = {} -- the labels on screen this frame, while they are being placed
 local function worldLabel(position, maxDistance, color)
 	local entry = {
 		position = position,
@@ -257,7 +258,62 @@ end
 for _, strip in Config.Strips do
 	local entry = worldLabel(strip.Center + Vector3.new(0, 70, 0), math.huge, Color3.new(1, 1, 1))
 	entry.hideWhenParked = true -- on the ground they only get in the way of the animals' names
+	entry.height = 38 -- two lines
 	markers[strip.Name] = entry.label
+end
+
+-- One look for every menu: deep navy panels with a soft-lit header and a thin edge,
+-- cards outlined in the colour of what they are about, and buttons with a little depth.
+local THEME = {
+	Panel = Color3.fromRGB(16, 24, 38),
+	Header = Color3.fromRGB(44, 66, 104),
+	Edge = Color3.fromRGB(120, 160, 210),
+	CardEdge = Color3.fromRGB(78, 92, 120),
+	Gold = Color3.fromRGB(255, 205, 90),
+}
+local function stylePanel(panel)
+	panel.BackgroundColor3 = THEME.Panel
+	new("UIStroke", { Color = THEME.Edge, Thickness = 1.5, Transparency = 0.45 }, panel)
+	local header = new("Frame", {
+		Name = "Header",
+		Size = UDim2.new(1, 0, 0, 64),
+		BackgroundColor3 = THEME.Header,
+		BorderSizePixel = 0,
+		ZIndex = panel.ZIndex,
+	}, panel)
+	new("UICorner", { CornerRadius = UDim.new(0, 14) }, header)
+	new("UIGradient", {
+		Rotation = 90,
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) }),
+	}, header)
+end
+local function styleCard(card, accent)
+	new("UIStroke", {
+		Color = if accent then accent:Lerp(Color3.new(1, 1, 1), 0.25) else THEME.CardEdge,
+		Thickness = 1.5,
+		Transparency = 0.25,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, card)
+	new("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(196, 204, 226)),
+	}, card)
+end
+local function styleButton(b)
+	new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1, Transparency = 0.7, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	new("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(205, 210, 220)),
+	}, b)
+end
+-- A small picture for each kind of animal, for the request cards.
+local function kindIcon(kind)
+	if kind:find("cat") or kind:find("kitten") then
+		return "\u{1F408}"
+	elseif kind:find("rabbit") then
+		return "\u{1F407}"
+	end
+	return "\u{1F415}"
 end
 
 local function button(name, text, position, size, color)
@@ -274,6 +330,7 @@ local function button(name, text, position, size, color)
 		ZIndex = 5,
 	}, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 14) }, b)
+	styleButton(b)
 	return b
 end
 
@@ -323,9 +380,31 @@ local function readout(yOffset, size)
 		ZIndex = 4,
 	}, gui)
 end
-local targetText = readout(82, 16)
-local warnText = readout(106, 18)
-local approachText = readout(130, 18)
+-- The lines under the fuel bar stack in a narrow column and wrap, so that a long
+-- warning never runs into the status lines on the right.
+local readoutColumn = new("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 82),
+	Size = UDim2.fromOffset(300, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundTransparency = 1,
+	ZIndex = 4,
+}, gui)
+new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }, readoutColumn)
+local function columnReadout(order, size)
+	local label = readout(0, size)
+	label.AnchorPoint = Vector2.zero
+	label.Position = UDim2.new()
+	label.Size = UDim2.new(1, 0, 0, 0)
+	label.AutomaticSize = Enum.AutomaticSize.Y
+	label.TextWrapped = true
+	label.LayoutOrder = order
+	label.Parent = readoutColumn
+	return label
+end
+local targetText = columnReadout(1, 16)
+local warnText = columnReadout(2, 17)
+local approachText = columnReadout(3, 17)
 local messageText = readout(156, 18)
 messageText.Size = UDim2.fromOffset(560, 48)
 messageText.TextWrapped = true
@@ -337,7 +416,7 @@ messageText.TextYAlignment = Enum.TextYAlignment.Bottom
 local statusText = new("TextLabel", {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -16, 0, 56),
-	Size = UDim2.fromOffset(300, 120),
+	Size = UDim2.fromOffset(250, 140),
 	TextWrapped = true,
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
@@ -474,6 +553,7 @@ local resultPanel = new("CanvasGroup", {
 	ZIndex = 8,
 }, gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, resultPanel)
+stylePanel(resultPanel)
 local resultText = new("TextLabel", {
 	Name = "Text",
 	Position = UDim2.fromOffset(10, 6),
@@ -500,6 +580,7 @@ local boardPanel = new("CanvasGroup", {
 	ZIndex = 8,
 }, gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, boardPanel)
+stylePanel(boardPanel)
 new("TextLabel", {
 	Name = "Title",
 	Position = UDim2.fromOffset(14, 6),
@@ -615,6 +696,7 @@ local messageUntil = 0
 
 local logbook = Logbook.new()
 local logbookSaved = false
+local logbookLoaded = false -- true once the server has sent the pilot's logbook
 local remotes = nil
 local freshNews = {} -- When stamps of flights with news the pilot has not yet read
 local freshCount = 0
@@ -641,6 +723,7 @@ end
 local function adoptLogbook(book, saved, fresh)
 	logbook = Logbook.clean(Config, book)
 	logbookSaved = saved == true
+	logbookLoaded = true
 	coins = logbook.Coins
 	addNews(fresh)
 	if applyPlane then
@@ -692,6 +775,7 @@ logbookButton = new("TextButton", {
 	ZIndex = 9,
 }, boardPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, logbookButton)
+styleButton(logbookButton)
 
 local logbookPanel = new("CanvasGroup", {
 	Name = "Logbook",
@@ -704,6 +788,7 @@ local logbookPanel = new("CanvasGroup", {
 	ZIndex = 20,
 }, gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, logbookPanel)
+stylePanel(logbookPanel)
 new("TextLabel", {
 	Name = "Title",
 	Position = UDim2.fromOffset(14, 6),
@@ -729,6 +814,7 @@ local logbookClose = new("TextButton", {
 	ZIndex = 21,
 }, logbookPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, logbookClose)
+styleButton(logbookClose)
 local logbookTotals = new("TextLabel", {
 	Name = "Totals",
 	Position = UDim2.fromOffset(14, 36),
@@ -803,6 +889,7 @@ local function showLogbook(visible)
 			ZIndex = 21,
 		}, logbookList)
 		new("UICorner", { CornerRadius = UDim.new(0, 8) }, row)
+		styleCard(row, words.color)
 		new("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, row)
 		new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, row)
 		local head = new("Frame", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 22 }, row)
@@ -897,6 +984,7 @@ local hangarButton = new("TextButton", {
 	ZIndex = 9,
 }, boardPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, hangarButton)
+styleButton(hangarButton)
 
 local hangarPanel = new("CanvasGroup", {
 	Name = "Hangar",
@@ -909,6 +997,7 @@ local hangarPanel = new("CanvasGroup", {
 	ZIndex = 20,
 }, gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, hangarPanel)
+stylePanel(hangarPanel)
 local hangarTitle = new("TextLabel", {
 	Name = "Title",
 	Position = UDim2.fromOffset(14, 6),
@@ -934,6 +1023,7 @@ local hangarClose = new("TextButton", {
 	ZIndex = 21,
 }, hangarPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, hangarClose)
+styleButton(hangarClose)
 local hangarList = new("ScrollingFrame", {
 	Name = "Planes",
 	Position = UDim2.fromOffset(10, 42),
@@ -1008,6 +1098,7 @@ showHangar = function(visible)
 			ZIndex = 21,
 		}, hangarList)
 		new("UICorner", { CornerRadius = UDim.new(0, 10) }, row)
+		styleCard(row, if flying then Color3.fromRGB(70, 190, 120) else nil)
 		new("TextLabel", {
 			Name = "Name",
 			Position = UDim2.fromOffset(10, 6),
@@ -1063,6 +1154,7 @@ showHangar = function(visible)
 			ZIndex = 22,
 		}, row)
 		new("UICorner", { CornerRadius = UDim.new(0, 8) }, button)
+		styleButton(button)
 		if not flying and (owned or short <= 0) then
 			button.Activated:Connect(function()
 				hangarAction(entry.Key)
@@ -1805,6 +1897,7 @@ local function boardCard(index, request)
 		ZIndex = 9,
 	}, boardCards)
 	new("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
+	styleCard(card, reason.Color)
 	new("UISizeConstraint", { MaxSize = Vector2.new(320, math.huge) }, card)
 	local body = new("Frame", {
 		Position = UDim2.fromOffset(10, 8),
@@ -1841,7 +1934,7 @@ local function boardCard(index, request)
 	line(string.format("%s to %s", town(request.Pickup), town(request.Dropoff)), Enum.Font.GothamBold, 15, 36, white)
 	local animals, scared = {}, 0
 	for _, animal in request.Animals do
-		table.insert(animals, string.format("%s the %s", animal.Name, animal.Kind))
+		table.insert(animals, string.format("%s %s the %s", kindIcon(animal.Kind), animal.Name, animal.Kind))
 		scared += if request.Moods[animal.Name] == "scared" then 1 else 0
 	end
 	-- Three names fit at the usual size; a bigger group is set a little smaller.
@@ -1876,7 +1969,7 @@ local function boardCard(index, request)
 		16,
 		if request.Trips > 1 then Color3.fromRGB(255, 200, 90) else soft
 	)
-	line(string.format("Pays %d, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 13, 32, Color3.fromRGB(255, 220, 80))
+	line(string.format("Pays %d coins, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 13, 32, THEME.Gold)
 	local accept = new("TextLabel", {
 		Name = "Accept",
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -1890,6 +1983,7 @@ local function boardCard(index, request)
 		ZIndex = 10,
 	}, card)
 	new("UICorner", { CornerRadius = UDim.new(0, 10) }, accept)
+	styleButton(accept)
 	card.Activated:Connect(function()
 		acceptRequest(index)
 	end)
@@ -2282,7 +2376,7 @@ local function updateHud(input)
 
 	if state.mode == "flying" and target then
 		if state.inStorm then
-			warnText.Text = string.format("IN THE STORM: slower, and burning fuel %s times as fast", tostring(weather.burnFactor or Config.Storm.BurnFactor))
+			warnText.Text = string.format("IN THE STORM: slower, and fuel burns %s times as fast", tostring(weather.burnFactor or Config.Storm.BurnFactor))
 			warnText.TextColor3 = Color3.fromRGB(255, 200, 90)
 		elseif eta > endurance then
 			local nearest = FlightModel.nearestStrip(Config, state.pos)
@@ -2387,9 +2481,31 @@ local function updateHud(input)
 		end
 		entry.label.Visible = visible
 		if visible then
-			entry.label.Position = UDim2.fromOffset(point.X, point.Y)
+			entry.screenX, entry.screenY = point.X, point.Y
+			table.insert(labelQueue, entry)
 		end
 	end
+	-- Labels that would land on top of each other are stacked upward instead, the
+	-- lowest one keeping its place.
+	table.sort(labelQueue, function(a, b)
+		return a.screenY > b.screenY
+	end)
+	for index, entry in labelQueue do
+		local moved = true
+		while moved do
+			moved = false
+			for other = 1, index - 1 do
+				local below = labelQueue[other]
+				local gap = ((entry.height or 18) + (below.height or 18)) / 2
+				if math.abs(entry.screenX - below.screenX) < 140 and math.abs(entry.screenY - below.screenY) < gap then
+					entry.screenY = below.screenY - gap
+					moved = true
+				end
+			end
+		end
+		entry.label.Position = UDim2.fromOffset(entry.screenX, entry.screenY)
+	end
+	table.clear(labelQueue)
 
 	mapPlane.Position = mapPoint(state.pos)
 	mapPlane.Rotation = -math.deg(state.yaw)
@@ -2547,6 +2663,128 @@ local function updateSound(dt)
 	end
 end
 
+---------------------------------------------------------------------------
+-- The first-flight guide: a small card under the minimap that walks a new pilot
+-- through one rescue, a step at a time. It follows what the pilot is doing rather
+-- than making them wait, shows only until the first flight is in the logbook, and
+-- can be skipped.
+---------------------------------------------------------------------------
+
+local coach = new("Frame", {
+	Name = "Coach",
+	Position = UDim2.fromOffset(16, 56 + map.Size.Y.Offset + 8),
+	Size = UDim2.fromOffset(150, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundColor3 = THEME.Panel,
+	BackgroundTransparency = 0.08,
+	BorderSizePixel = 0,
+	Visible = false,
+	ZIndex = 6,
+}, gui)
+new("UICorner", { CornerRadius = UDim.new(0, 10) }, coach)
+new("UIStroke", { Color = THEME.Gold, Thickness = 1.5, Transparency = 0.3 }, coach)
+new("UIPadding", { PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, coach)
+new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, coach)
+local function coachLine(order, font, size, color)
+	return new("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Font = font,
+		TextSize = size,
+		TextColor3 = color,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "",
+		LayoutOrder = order,
+		ZIndex = 7,
+	}, coach)
+end
+local coachTitle = coachLine(1, Enum.Font.GothamBold, 11, THEME.Gold)
+local coachText = coachLine(2, Enum.Font.GothamMedium, 13, Color3.new(1, 1, 1))
+local coachSkip = new("TextButton", {
+	Name = "Skip",
+	Size = UDim2.new(1, 0, 0, 22),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 11,
+	TextColor3 = Color3.fromRGB(170, 182, 204),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "Skip the guide",
+	LayoutOrder = 3,
+	ZIndex = 7,
+}, coach)
+local coachOff = false -- skipped, or finished
+local coachLatched = false -- the guided flight is under way, so stay with it to the end
+local coachShown = nil
+local COACH_STEPS = 6
+coachSkip.Activated:Connect(function()
+	coachOff = true
+end)
+
+-- Which step the pilot is on, and what to say about it.
+local function coachStep()
+	if coachOff or not logbookLoaded or (logbook.Flights > 0 and not coachLatched) then
+		return nil
+	end
+	local request = mission.request
+	if mission.phase == "board" then
+		if logbook.Flights > 0 then
+			coachOff = true
+			return nil
+		end
+		return 1, "Welcome, pilot. Dispatch has animals that need a flight. Read the cards and choose one to accept."
+	elseif not request then
+		return nil
+	end
+	coachLatched = true
+	if mission.done then
+		return COACH_STEPS + 1, "Well done. That flight is in your logbook. Coins buy bigger planes in the Hangar."
+	end
+	local input = UserInputService.PreferredInput
+	local outbound = mission.phase == "outbound"
+	local goal = stripsByName[if outbound then request.Pickup else request.Dropoff]
+	if state.mode == "parked" then
+		if outbound and state.strip == request.Pickup then
+			return 5, "Press Load animals. They will hop aboard."
+		end
+		local steer = if input == Enum.PreferredInput.Touch
+			then "drag anywhere on the screen"
+			elseif input == Enum.PreferredInput.Gamepad then "use the left stick"
+			else "use W A S D or the arrow keys"
+		return if outbound then 2 else 6, string.format("Press Take off for %s. To steer, %s.", goal.Town, steer)
+	elseif FlightModel.flatDistance(goal.Center, state.pos) < 1300 then
+		return if outbound then 4 else 6, string.format("To land, come down low, fly through the gates toward the runway, and press Land at %s. Lined up means a smooth landing.", goal.Town)
+	elseif outbound then
+		return 3, string.format("Follow the gold marker to %s. The fuel bar is your range, and storms drain it faster.", goal.Town)
+	end
+	return 6, string.format("Fly gently to %s: animals settle in smooth air. If one is scared, press Treat.", goal.Town)
+end
+
+local function updateCoach()
+	local step, text = coachStep()
+	coach.Visible = step ~= nil
+	if not step then
+		if coachShown then
+			coachShown = nil
+			player:SetAttribute("CoachStep", 0)
+		end
+		return
+	end
+	-- Narrow beside the request board, wider once the view is clear.
+	local width = if mission.phase == "board" then 150 else 250
+	if coach.Size.X.Offset ~= width then
+		coach.Size = UDim2.fromOffset(width, 0)
+	end
+	if coachShown ~= text then
+		coachShown = text
+		coachTitle.Text = if step > COACH_STEPS then "FIRST FLIGHT: DONE" else string.format("FIRST FLIGHT: %d OF %d", step, COACH_STEPS)
+		coachText.Text = text
+		coachSkip.Visible = step <= COACH_STEPS
+		player:SetAttribute("CoachStep", step)
+	end
+end
+
 RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	dt = math.min(dt, 0.1)
 	local input = readInput()
@@ -2594,6 +2832,7 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 	updateAnimals(dt)
 	updateStaff(dt)
 	updateSound(dt)
+	updateCoach()
 
 	camYaw += FlightModel.angleDiff(state.yaw, camYaw) * math.min(1, 4 * dt)
 	local back = FlightModel.forward(camYaw)

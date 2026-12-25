@@ -86,9 +86,50 @@ PlaneModels.Shapes = {
 -- Makes a plane's parts under `parent`, anchored and without collisions. Returns a
 -- list of { part, offset, spin, disc }: set each part's CFrame to the plane's CFrame
 -- times its offset, turning the ones marked spin about their own Z first.
-function PlaneModels.build(key, parent)
+--
+-- `meshes` (optional) is a folder of smooth models kept in the place file, one Model
+-- per plane key, each holding a MeshPart called Body. A plane that has one is drawn as
+-- that mesh. The model may also hold a MeshPart called Propeller, which turns with the
+-- engine; without one the propeller is still made of parts (the shape marked Spin).
+-- The blur of the turning propeller (the shape marked Disc) is always a part.
+-- Attributes place them: Fit (CFrame) on each MeshPart is where it sits from the
+-- plane's centre, and PropShift (Vector3) on Body moves the part-built propeller and
+-- blur to the mesh's nose. studio/fit_plane_meshes.luau sets them.
+function PlaneModels.build(key, parent, meshes)
 	local entries = {}
+	local model = meshes and meshes:FindFirstChild(key)
+	local body = model and model:FindFirstChild("Body")
+	local propShift = Vector3.zero
+	if body then
+		local part = body:Clone()
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = true
+		part.Parent = parent
+		local fit = body:GetAttribute("Fit")
+		table.insert(entries, { part = part, offset = if typeof(fit) == "CFrame" then fit else CFrame.new(), spin = false, disc = false })
+		local shift = body:GetAttribute("PropShift")
+		propShift = if typeof(shift) == "Vector3" then shift else propShift
+	end
+	local meshProp = body and model:FindFirstChild("Propeller")
+	if meshProp then
+		local part = meshProp:Clone()
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		part.Parent = parent
+		local fit = meshProp:GetAttribute("Fit")
+		table.insert(entries, { part = part, offset = if typeof(fit) == "CFrame" then fit else CFrame.new(), spin = true, disc = false })
+	end
 	for _, shape in PlaneModels.Shapes[key] do
+		if body and not (shape.Disc or (shape.Spin and not meshProp)) then
+			continue
+		end
+		local offset = if body then shape.CFrame + propShift else shape.CFrame
 		local part = Instance.new(if shape.Kind == "Wedge" then "WedgePart" else "Part")
 		if shape.Kind == "Cylinder" then
 			part.Shape = Enum.PartType.Cylinder
@@ -108,9 +149,9 @@ function PlaneModels.build(key, parent)
 		part.CanQuery = false
 		part.CanTouch = false
 		part.CastShadow = shape.Shadow == true
-		part.CFrame = shape.CFrame
+		part.CFrame = offset
 		part.Parent = parent
-		table.insert(entries, { part = part, offset = shape.CFrame, spin = shape.Spin == true, disc = shape.Disc == true })
+		table.insert(entries, { part = part, offset = offset, spin = shape.Spin == true, disc = shape.Disc == true })
 	end
 	return entries
 end
