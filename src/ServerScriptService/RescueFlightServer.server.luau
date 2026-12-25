@@ -1,8 +1,10 @@
 -- Rescue Flight server: keeps each pilot's logbook and coins, and saves them.
 -- In Studio this lives at ServerScriptService.RescueFlightServer.
--- Flying happens on each player's own client; the server only keeps the record. It
--- checks every flight a client reports against what the game could really produce
--- (see Logbook.cleanEntry) and refuses reports that come too close together.
+-- Flying happens on each player's own client; the server keeps the record. It checks
+-- every flight a client reports against what the game could really produce (see
+-- Logbook.cleanEntry) and refuses reports that come too close together. It also holds
+-- the requests that pilots share (TeamJobs), and passes each pilot's plane on to the
+-- others so they can see one another.
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -13,7 +15,9 @@ local ServerStorage = game:GetService("ServerStorage")
 local shared = ReplicatedStorage:WaitForChild("RescueFlight")
 local Config = require(shared:WaitForChild("Config"))
 local Logbook = require(shared:WaitForChild("Logbook"))
+local Requests = require(shared:WaitForChild("Requests"))
 local Profiles = require(ServerStorage:WaitForChild("RescueFlight"):WaitForChild("Profiles"))
+local TeamJobs = require(ServerStorage:WaitForChild("RescueFlight"):WaitForChild("TeamJobs"))
 
 -- An unpublished place has no data stores: then nothing is saved, and the game says so.
 local store = nil
@@ -36,6 +40,17 @@ buyPlane.Parent = remotes
 local choosePlane = Instance.new("RemoteFunction")
 choosePlane.Name = "ChoosePlane"
 choosePlane.Parent = remotes
+local function remote(class, name)
+	local made = Instance.new(class)
+	made.Name = name
+	made.Parent = remotes
+	return made
+end
+local getTeamJobs = remote("RemoteFunction", "GetTeamJobs")
+local claimTeamJob = remote("RemoteFunction", "ClaimTeamJob")
+local finishTeamJob = remote("RemoteEvent", "FinishTeamJob")
+local teamNews = remote("RemoteEvent", "TeamNews")
+local pose = remote("UnreliableRemoteEvent", "Pose")
 remotes.Parent = shared
 
 -- Returns the pilot's logbook, whether it is being saved, and the flights that news
@@ -70,10 +85,117 @@ end
 buyPlane.OnServerInvoke = planeRequest(false)
 choosePlane.OnServerInvoke = planeRequest(true)
 
--- Test hook, in Studio only: setting a player's DebugGrant attribute on the server
--- gives that pilot the coins.
+-- Team requests: the jobs every pilot shares.
+local teamJobs = TeamJobs.new(Config, Requests, Random.new())
+teamJobs:refill(os.time())
+
+getTeamJobs.OnServerInvoke = function()
+	teamJobs:refill(os.time())
+	return teamJobs:view()
+end
+
+-- Gives the pilot a load from a job, to fly in the plane their logbook says they fly.
+claimTeamJob.OnServerInvoke = function(player, jobId, leg)
+	local book = profiles:load(player.UserId)
+	teamJobs:refill(os.time())
+	return teamJobs:claim(player.UserId, jobId, leg, book and book.Plane, os.time())
+end
+
+-- Pays everyone who helped with a job that has just been finished, and tells them.
+local function payTeam(result)
+	if not result or not result.Done then
+		return
+	end
+	local job = result.Job
+	local town = Requests.stripNamed(Config, job.Stops[#job.Stops]).Town
+	local animals = {}
+	for _, name in job.Delivered do
+		table.insert(animals, { Name = name })
+	end
+	local text
+	if job.Kind == "relay" then
+		text = string.format("The relay is complete: %s made it to %s. +%d coins for every pilot who flew a leg.", Requests.names(animals), town, result.Bonus)
+	else
+		text = string.format("All %d animals are safe in %s. +%d coins for every pilot who helped.", job.Total, town, result.Bonus)
+	end
+	for _, userId in result.Helpers do
+		local helper = Players:GetPlayerByUserId(userId)
+		if helper then
+			profiles:grant(userId, result.Bonus)
+			teamNews:FireClient(helper, text, result.Bonus)
+		end
+	end
+	teamJobs:refill(os.time())
+end
+
+finishTeamJob.OnServerEvent:Connect(function(player, delivered, calm)
+	payTeam(teamJobs:finish(player.UserId, delivered, calm, os.time()))
+end)
+
+-- Other pilots' planes. Each client sends where its plane is; the server checks it is
+-- a place a plane could be and passes it on, no more often than the game sends them.
+local lastPose = {}
+local bounds = Config.MapBounds
+pose.OnServerEvent:Connect(function(player, where, key)
+	local now = os.clock()
+	if typeof(where) ~= "CFrame" or type(key) ~= "string" or now - (lastPose[player] or 0) < 0.5 / Config.Team.PoseRate then
+		return
+	end
+	local p = where.Position
+	if p ~= p or not Requests.planeNamed(Config, key) then
+		return
+	end
+	if p.X < bounds.MinX - 2000 or p.X > bounds.MaxX + 2000 or p.Z < bounds.MinZ - 2000 or p.Z > bounds.MaxZ + 2000 or p.Y < -50 or p.Y > 3000 then
+		return
+	end
+	lastPose[player] = now
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			pose:FireClient(other, player.UserId, player.DisplayName, where, key)
+		end
+	end
+end)
+
+-- Test hooks, in Studio only, set as attributes of a player on the server:
+--   DebugGrant: gives that pilot the coins.
+--   DebugTeamHelp: a made-up pilot flies that leg of the open relay (or, with 0, a
+--     load of the big job), so that one tester can see a job shared.
+--   DebugGhost: while true, a made-up pilot's plane circles the first airfield.
 if RunService:IsStudio() then
 	local function watch(player)
+		player:GetAttributeChangedSignal("DebugTeamHelp"):Connect(function()
+			local leg = player:GetAttribute("DebugTeamHelp")
+			if type(leg) ~= "number" then
+				return
+			end
+			teamJobs:refill(os.time())
+			for _, job in teamJobs:view() do
+				if (job.Kind == "relay") == (leg > 0) then
+					local load = teamJobs:claim(-1, job.Id, math.max(leg, 1), "four", os.time() - 120)
+					player:SetAttribute("DebugTeamHelped", if load then table.concat(load.Animals, ",") .. ">" .. load.To else "nothing")
+					local result = teamJobs:finish(-1, true, {}, os.time())
+					if result and result.Done then
+						-- The made-up pilot is nobody to pay: tell the real ones.
+						payTeam(result)
+					end
+				end
+			end
+		end)
+		player:GetAttributeChangedSignal("DebugGhost"):Connect(function()
+			if player:GetAttribute("DebugGhost") ~= true then
+				return
+			end
+			task.spawn(function()
+				local centre = Config.Strips[1].Center + Vector3.new(0, 70, 0)
+				while player.Parent and player:GetAttribute("DebugGhost") == true do
+					local angle = os.clock() * 0.25
+					local at = centre + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 260
+					local heading = Vector3.new(-math.sin(angle), 0, math.cos(angle))
+					pose:FireClient(player, -1, "Test pilot", CFrame.lookAt(at, at + heading) * CFrame.Angles(0, 0, math.rad(-18)), "six")
+					task.wait(1 / Config.Team.PoseRate)
+				end
+			end)
+		end)
 		player:GetAttributeChangedSignal("DebugGrant"):Connect(function()
 			profiles:load(player.UserId)
 			profiles:grant(player.UserId, player:GetAttribute("DebugGrant"))
@@ -86,6 +208,9 @@ if RunService:IsStudio() then
 end
 
 Players.PlayerRemoving:Connect(function(player)
+	-- Animals the pilot was carrying for a team request go back to wait.
+	teamJobs:release(player.UserId)
+	lastPose[player] = nil
 	profiles:release(player.UserId)
 end)
 

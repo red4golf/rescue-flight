@@ -304,9 +304,40 @@ return function(t)
 		expect.equal(#Requests.trips(cfg, dogs, heavy), 1)
 		table.insert(dogs, animal("Pepper")) -- 380 lb: too much even on half tanks
 		expect.equal(#Requests.trips(cfg, dogs, heavy), 2)
-		-- Every plane in the game can take full tanks with whatever fits its cabin.
+		-- Every plane in the game can take full tanks with two big dogs aboard.
 		for _, plane in cfg.Planes do
 			expect.equal(Requests.maxFuel(cfg, { animal("Moose"), animal("Scout") }, plane), 1)
+		end
+	end)
+
+	-- Team animals are kept for the requests that pilots share.
+	t.test("a pilot's own board never offers a team animal", function()
+		for seed = 1, 40 do
+			for _, plane in cfg.Planes do
+				for _, request in Requests.roll(cfg, Random.new(seed), "Home", nil, plane) do
+					for _, a in request.Animals do
+						expect.falsy(a.Team)
+					end
+				end
+			end
+		end
+	end)
+
+	-- The twin has the most room and the least lift on full tanks.
+	t.test("the twin leaves fuel behind to lift a full cabin", function()
+		local twin = Requests.planeNamed(cfg, "twin")
+		expect.truthy(twin ~= nil)
+		local cabin = { animal("Moose"), animal("Scout"), animal("Hazel"), animal("Biscuit") } -- six spaces, 315 lb
+		local spaces, weight = Requests.loadOf(cabin)
+		expect.equal(spaces, twin.Spaces)
+		expect.truthy(weight > Requests.liftable(twin, 1))
+		expect.equal(Requests.maxFuel(cfg, cabin, twin), 0.75)
+		-- It still goes in one load, where the six-seat single needs two.
+		expect.equal(#Requests.trips(cfg, cabin, twin), 1)
+		expect.equal(#Requests.trips(cfg, cabin, Requests.planeNamed(cfg, "six")), 2)
+		-- And it is the quickest of the three.
+		for _, plane in cfg.Planes do
+			expect.truthy(plane.CruiseSpeed <= twin.CruiseSpeed)
 		end
 	end)
 

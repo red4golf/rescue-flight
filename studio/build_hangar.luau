@@ -4,7 +4,7 @@
 -- part named Pad and looks at it from the part named Camera (both invisible).
 
 local CENTRE = Vector3.new(6000, 1500, 6000)
-local WIDTH, DEPTH, HEIGHT = 110, 100, 34
+local WIDTH, DEPTH, HEIGHT = 150, 134, 40
 
 local old = workspace:FindFirstChild("HangarInterior")
 if old then
@@ -79,9 +79,9 @@ for index = -2, 2 do
 end
 
 -- Floor paint: a parking circle with a centre line.
-local ring = part("ParkingRing", Vector3.new(0.1, 46, 46), CFrame.new(0, 0.03, 0) * CFrame.Angles(0, 0, math.rad(90)), YELLOW, { Shape = Enum.PartType.Cylinder })
+local ring = part("ParkingRing", Vector3.new(0.1, 80, 80), CFrame.new(0, 0.03, 0) * CFrame.Angles(0, 0, math.rad(90)), YELLOW, { Shape = Enum.PartType.Cylinder })
 ring.Transparency = 0.15
-part("ParkingFill", Vector3.new(0.12, 44, 44), CFrame.new(0, 0.04, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(120, 124, 130), { Shape = Enum.PartType.Cylinder })
+part("ParkingFill", Vector3.new(0.12, 78, 78), CFrame.new(0, 0.04, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(120, 124, 130), { Shape = Enum.PartType.Cylinder })
 part("CentreLine", Vector3.new(0.8, 0.1, DEPTH - 8), CFrame.new(0, 0.02, 0), YELLOW)
 
 -- Things along the walls: tool chests, a workbench, barrels, a ladder, a tug.
@@ -122,7 +122,7 @@ words.Parent = face
 
 -- Where the plane stands (its wheels on the top of this part) and where it is seen from.
 part("Pad", Vector3.new(4, 0.2, 4), CFrame.new(0, -0.1, 2), CONCRETE, { Transparency = 1 })
-part("Camera", Vector3.new(1, 1, 1), CFrame.lookAt(Vector3.new(32, 15, 52), Vector3.new(-3, -3, 2)), CONCRETE, { Transparency = 1 })
+part("Camera", Vector3.new(1, 1, 1), CFrame.lookAt(Vector3.new(46, 20, DEPTH / 2 + 2), Vector3.new(-4, -3, 2)), CONCRETE, { Transparency = 1 })
 
 model.Parent = workspace
 return string.format("Built the hangar interior: %d parts at %s", count, tostring(CENTRE))

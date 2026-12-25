@@ -1,7 +1,8 @@
 -- What each plane looks like: a list of simple parts, and a builder that makes them.
 -- In Studio this lives at ReplicatedStorage.RescueFlight.PlaneModels.
--- The plane's nose points along -Z and up is +Y. The plane's centre sits
--- Config.GroundY above a strip, so the wheels reach 2.9 below the centre.
+-- The plane's nose points along -Z and up is +Y. The wheels reach 2.9 below the
+-- centre. Everything here is at model size: build() takes the scale to draw it at
+-- (Config.PlaneScale), and Config.GroundY stands the scaled plane on a runway.
 -- The shapes follow real light aircraft of each class; they copy no one design.
 
 local PlaneModels = {}
@@ -14,6 +15,8 @@ local glass = Color3.fromRGB(46, 62, 84)
 local metal = Color3.fromRGB(150, 154, 160)
 local tyre = Color3.fromRGB(34, 34, 38)
 local panel = Color3.fromRGB(214, 206, 186)
+local navy = Color3.fromRGB(34, 60, 110)
+local gold = Color3.fromRGB(226, 172, 60)
 
 local rad = math.rad
 local function at(x, y, z)
@@ -81,6 +84,41 @@ PlaneModels.Shapes = {
 		{ Name = "NoseStrut", Kind = "Block", Size = Vector3.new(0.3, 1.3, 0.3), CFrame = at(0, -1.8, -9.6), Color = metal },
 		{ Name = "NoseWheel", Kind = "Cylinder", Size = Vector3.new(0.55, 1.5, 1.5), CFrame = at(0, -2.15, -9.6), Color = tyre },
 	},
+	-- Osprey Twin: a low-wing six-seat twin. An engine on each wing, a long pointed nose.
+	twin = {
+		{ Name = "Cabin", Kind = "Block", Size = Vector3.new(5.2, 4.6, 12), CFrame = at(0, 0.3, -1), Color = white, Shadow = true },
+		{ Name = "NoseBlock", Kind = "Block", Size = Vector3.new(4.6, 3.6, 3.4), CFrame = at(0, -0.1, -8.6), Color = white },
+		{ Name = "NoseCone", Kind = "Wedge", Size = Vector3.new(4.6, 3.6, 5.6), CFrame = at(0, -0.1, -13.1), Color = white, Shadow = true },
+		{ Name = "NoseTip", Kind = "Ball", Size = Vector3.new(1.5, 1.5, 1.5), CFrame = at(0, -1.2, -15.7), Color = navy },
+		{ Name = "Windscreen", Kind = "Wedge", Size = Vector3.new(4.9, 2, 2.8), CFrame = at(0, 1.6, -8.3), Color = glass, Shine = 0.35 },
+		{ Name = "Windows", Kind = "Block", Size = Vector3.new(5.32, 1.4, 9.4), CFrame = at(0, 1.5, -1.9), Color = glass, Shine = 0.35 },
+		{ Name = "Stripe", Kind = "Block", Size = Vector3.new(5.3, 0.6, 15.4), CFrame = at(0, -0.05, -2.7), Color = navy },
+		{ Name = "StripeThin", Kind = "Block", Size = Vector3.new(5.34, 0.2, 15.4), CFrame = at(0, -0.6, -2.7), Color = gold },
+		{ Name = "CargoDoor", Kind = "Block", Size = Vector3.new(0.1, 1.6, 3.4), CFrame = at(-2.6, -1.3, 2.6), Color = panel },
+		{ Name = "TailCone", Kind = "Wedge", Size = Vector3.new(4.4, 4, 12), CFrame = at(0, 0.6, 11) * tailCone, Color = white, Shadow = true },
+		{ Name = "WingLeft", Kind = "Block", Size = Vector3.new(21, 0.65, 7.6), CFrame = at(-10.4, -0.9, -1.2) * CFrame.Angles(0, 0, rad(-5)), Color = white, Shadow = true },
+		{ Name = "WingRight", Kind = "Block", Size = Vector3.new(21, 0.65, 7.6), CFrame = at(10.4, -0.9, -1.2) * CFrame.Angles(0, 0, rad(5)), Color = white, Shadow = true },
+		{ Name = "WingTipLeft", Kind = "Block", Size = Vector3.new(1.3, 0.71, 7.6), CFrame = at(-21.1, 0.03, -1.2) * CFrame.Angles(0, 0, rad(-5)), Color = navy },
+		{ Name = "WingTipRight", Kind = "Block", Size = Vector3.new(1.3, 0.71, 7.6), CFrame = at(21.1, 0.03, -1.2) * CFrame.Angles(0, 0, rad(5)), Color = navy },
+		{ Name = "NacelleLeft", Kind = "Block", Size = Vector3.new(2.6, 2.4, 7.6), CFrame = at(-8.74, 0.1, -3.2), Color = white, Shadow = true },
+		{ Name = "NacelleRight", Kind = "Block", Size = Vector3.new(2.6, 2.4, 7.6), CFrame = at(8.74, 0.1, -3.2), Color = white, Shadow = true },
+		{ Name = "NacelleBowlLeft", Kind = "Cylinder", Size = Vector3.new(0.9, 2.4, 2.4), CFrame = at(-8.74, 0.1, -7.4) * alongZ, Color = navy },
+		{ Name = "NacelleBowlRight", Kind = "Cylinder", Size = Vector3.new(0.9, 2.4, 2.4), CFrame = at(8.74, 0.1, -7.4) * alongZ, Color = navy },
+		{ Name = "SpinnerLeft", Kind = "Ball", Size = Vector3.new(1.2, 1.2, 1.2), CFrame = at(-8.74, 0.1, -8), Color = metal },
+		{ Name = "SpinnerRight", Kind = "Ball", Size = Vector3.new(1.2, 1.2, 1.2), CFrame = at(8.74, 0.1, -8), Color = metal },
+		{ Name = "PropellerLeft", Kind = "Block", Size = Vector3.new(0.45, 5.6, 0.16), CFrame = at(-8.74, 0.1, -8.2), Color = tyre, Spin = true },
+		{ Name = "PropellerRight", Kind = "Block", Size = Vector3.new(0.45, 5.6, 0.16), CFrame = at(8.74, 0.1, -8.2), Color = tyre, Spin = true },
+		{ Name = "PropDiscLeft", Kind = "Cylinder", Size = Vector3.new(0.06, 5.6, 5.6), CFrame = at(-8.74, 0.1, -8.2) * alongZ, Color = metal, Disc = true },
+		{ Name = "PropDiscRight", Kind = "Cylinder", Size = Vector3.new(0.06, 5.6, 5.6), CFrame = at(8.74, 0.1, -8.2) * alongZ, Color = metal, Disc = true },
+		{ Name = "Tailplane", Kind = "Block", Size = Vector3.new(15, 0.4, 3.8), CFrame = at(0, 2.2, 15), Color = white, Shadow = true },
+		{ Name = "Fin", Kind = "Wedge", Size = Vector3.new(0.5, 6.2, 6), CFrame = at(0, 5.7, 14.2), Color = navy },
+		{ Name = "LegLeft", Kind = "Block", Size = Vector3.new(0.3, 1.5, 0.3), CFrame = at(-8.74, -1.6, -1.6), Color = metal },
+		{ Name = "LegRight", Kind = "Block", Size = Vector3.new(0.3, 1.5, 0.3), CFrame = at(8.74, -1.6, -1.6), Color = metal },
+		{ Name = "WheelLeft", Kind = "Cylinder", Size = Vector3.new(0.7, 1.7, 1.7), CFrame = at(-8.74, -2.05, -1.6), Color = tyre },
+		{ Name = "WheelRight", Kind = "Cylinder", Size = Vector3.new(0.7, 1.7, 1.7), CFrame = at(8.74, -2.05, -1.6), Color = tyre },
+		{ Name = "NoseStrut", Kind = "Block", Size = Vector3.new(0.3, 1.3, 0.3), CFrame = at(0, -1.8, -11), Color = metal },
+		{ Name = "NoseWheel", Kind = "Cylinder", Size = Vector3.new(0.55, 1.5, 1.5), CFrame = at(0, -2.15, -11), Color = tyre },
+	},
 }
 
 -- Makes a plane's parts under `parent`, anchored and without collisions. Returns a
@@ -95,7 +133,8 @@ PlaneModels.Shapes = {
 -- Attributes place them: Fit (CFrame) on each MeshPart is where it sits from the
 -- plane's centre, and PropShift (Vector3) on Body moves the part-built propeller and
 -- blur to the mesh's nose. studio/fit_plane_meshes.luau sets them.
-function PlaneModels.build(key, parent, meshes)
+-- `scale` (optional) grows the whole plane about its centre.
+function PlaneModels.build(key, parent, meshes, scale)
 	local entries = {}
 	local model = meshes and meshes:FindFirstChild(key)
 	local body = model and model:FindFirstChild("Body")
@@ -153,7 +192,25 @@ function PlaneModels.build(key, parent, meshes)
 		part.Parent = parent
 		table.insert(entries, { part = part, offset = offset, spin = shape.Spin == true, disc = shape.Disc == true })
 	end
+	if scale and scale ~= 1 then
+		for _, entry in entries do
+			entry.part.Size *= scale
+			entry.offset = entry.offset.Rotation + entry.offset.Position * scale
+		end
+	end
 	return entries
+end
+
+-- How far the widest part of a built plane reaches to either side of its centre.
+function PlaneModels.halfSpan(entries)
+	local reach = 0
+	for _, entry in entries do
+		-- The size of the part's box along the plane's own X, whichever way the part is turned.
+		local size, turn = entry.part.Size, entry.offset
+		local wide = math.abs(turn.RightVector.X) * size.X + math.abs(turn.UpVector.X) * size.Y + math.abs(turn.LookVector.X) * size.Z
+		reach = math.max(reach, math.abs(turn.Position.X) + wide / 2)
+	end
+	return reach
 end
 
 return PlaneModels

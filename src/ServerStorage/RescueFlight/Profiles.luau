@@ -102,7 +102,8 @@ function Profiles:plane(userId, key, owned)
 	return session.book
 end
 
--- Gives a pilot coins. For tests in Studio only.
+-- Gives a pilot coins: a team request's bonus, or a test's in Studio. A pilot who has
+-- left the game gets nothing.
 function Profiles:grant(userId, coins)
 	local session = self.sessions[userId]
 	if session and type(coins) == "number" then

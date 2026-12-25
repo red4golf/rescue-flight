@@ -174,6 +174,11 @@ end
 -- The one request a brand-new pilot is offered, parked at the strip named `fromName`:
 -- an adoption, one friendly dog, from the nearest strip and back. It is flown in calm
 -- weather (the caller's job), so nothing on it can go badly wrong.
+-- A request for these animals on this route, for a plane parked at fromName.
+function Requests.make(cfg, fromName, pickupName, dropoffName, reason, animals, moods, plane, weather)
+	return makeRequest(cfg, stripNamed(cfg, fromName), { pickup = stripNamed(cfg, pickupName), dropoff = stripNamed(cfg, dropoffName) }, reason, animals, moods, plane or cfg.Planes[1], weather)
+end
+
 function Requests.firstFlight(cfg, fromName, plane)
 	plane = plane or cfg.Planes[1]
 	local from = stripNamed(cfg, fromName)
@@ -213,7 +218,14 @@ function Requests.roll(cfg, rng, fromName, weather, plane)
 	routes = shuffled(routes, rng)
 	local reasons = shuffled(cfg.Reasons, rng)
 	-- Animals are dealt from the end of the pool; a featured animal goes there first.
-	local pool = shuffled(cfg.Animals, rng)
+	-- (Team animals are kept for the requests that pilots share.)
+	local own = {}
+	for _, animal in cfg.Animals do
+		if not animal.Team then
+			table.insert(own, animal)
+		end
+	end
+	local pool = shuffled(own, rng)
 	for index, animal in pool do
 		if animal.Name == cfg.FeaturedAnimal then
 			table.insert(pool, table.remove(pool, index))
@@ -339,7 +351,21 @@ function Requests.describe(cfg, request)
 	local are = if many then "are" else "is"
 	local key = request.Reason.Key
 	local why, done
-	if key == "disaster" then
+	-- A load from a job the pilots share (request.Team) has its own story.
+	local team = request.Team
+	if team and team.Kind == "relay" then
+		local final = stripNamed(cfg, team.Final).Town
+		if team.Leg < team.Legs then
+			why = string.format("A relay to a new family in %s. Fly this leg: another pilot, or you, takes over at %s.", final, dropoff)
+			done = string.format("%s %s resting at %s, ready for the next leg to %s.", names, are, dropoff, final)
+		else
+			why = string.format("The last leg of a relay. The family in %s is waiting for %s.", dropoff, if many then "them" else names)
+			done = string.format("%s met %s new family in %s. The relay is complete.", names, if many then "their" else "a", dropoff)
+		end
+	elseif team then
+		why = string.format("%s Animal Shelter is closing: %d animals must go. Every pilot can help.", pickup, team.Total)
+		done = string.format("%s %s settling in at %s Rescue.", names, are, dropoff)
+	elseif key == "disaster" then
 		why = string.format("Floodwater is rising at %s. %s is taking in evacuees.", pickup, dropoff)
 		done = string.format("%s %s safe and dry in %s.", names, are, dropoff)
 	elseif key == "medical" then

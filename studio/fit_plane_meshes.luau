@@ -23,6 +23,8 @@ end
 local SOURCES = {
 	four = { Source = "MeshFour", Scale = 1.42, NoseZ = -13.9, WheelY = -2.9, DiscAt = Vector3.new(0, -0.3, -10.3) },
 	six = { Source = "MeshSix", Scale = 1.81, NoseZ = -17.2, WheelY = -2.9, DiscAt = Vector3.new(0, -0.1, -12.7), Hub = Vector3.new(0, 5.15, -17.6) },
+	-- The twin's blurs are a pair, drawn either side: Hub and DiscAt are the right-hand one.
+	twin = { Source = "MeshTwin", Scale = 1.15, NoseZ = -17.8, WheelY = -2.9, DiscAt = Vector3.new(8.74, 0.1, -8.2), Hub = Vector3.new(8.74, 1.88, -12.5) },
 }
 
 local folder = ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes")

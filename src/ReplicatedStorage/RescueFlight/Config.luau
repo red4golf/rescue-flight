@@ -10,7 +10,11 @@ local Config = {
 	ClimbRate = 30,
 	MinAlt = 25,
 	MaxAlt = 300,
-	GroundY = 5.5, -- plane height when parked on a runway
+	-- Planes are drawn PlaneScale times the size they are modelled at, so that they
+	-- stand right against the people at the airfields. A model's wheels reach 2.9 below
+	-- its centre and the paving is 2.6 above a strip, which gives GroundY.
+	PlaneScale = 1.6,
+	GroundY = 2.6 + 2.9 * 1.6, -- plane height when parked on a runway
 	GlideSpeed = 60,
 
 	-- Fuel
@@ -80,11 +84,23 @@ local Config = {
 	--   six: a six-seat single with a wide cargo door. BigRequests lets dispatch offer
 	--     it larger groups (a reason's BigAnimals), each animal beyond the usual most
 	--     paying ExtraAnimalPay.
+	--   twin: a six-seat twin with long-range tanks. The fastest, and the most room, but
+	--     full tanks leave it little lift: a full cabin means leaving fuel behind.
 	Planes = {
 		{ Key = "four", Name = "Kestrel", About = "Four-seat single, back seats out.", Price = 0, Spaces = 2, Payload = 600, PilotWeight = 180, BurnPerPound = 0.0012, FuelWeight = 300, SpeedPerPound = 0.0008, CruiseSpeed = 80, BoostSpeed = 125 },
 		{ Key = "six", Name = "Heron Six", About = "Six-seat single with a wide cargo door.", Price = 600, Spaces = 4, Payload = 950, PilotWeight = 180, BurnPerPound = 0.0008, FuelWeight = 500, SpeedPerPound = 0.0005, CruiseSpeed = 88, BoostSpeed = 135, BigRequests = true },
+		{ Key = "twin", Name = "Osprey Twin", About = "Six-seat twin with long-range tanks. A full cabin means leaving fuel behind.", Price = 1500, Spaces = 6, Payload = 440, PilotWeight = 180, BurnPerPound = 0.0004, FuelWeight = 1100, SpeedPerPound = 0.0002, CruiseSpeed = 100, BoostSpeed = 150, BigRequests = true },
 	},
 	ExtraAnimalPay = 20,
+
+	-- Team requests: jobs every pilot in the server shares (see TeamJobs on the server).
+	-- A relay takes animals across all three airfields a leg at a time; a big job is
+	-- BigAnimals animals leaving one shelter, each pilot taking what their plane holds.
+	-- Each load pays as a request for the job's reason, and when the last animal arrives
+	-- every pilot who carried one gets Bonus coins. A load not reported back within
+	-- ClaimSeconds goes back to wait. Planes of other pilots are sent PoseRate times a
+	-- second and forgotten after PoseTimeout seconds of silence.
+	Team = { Bonus = 60, ClaimSeconds = 900, BigAnimals = 7, RelayReason = "adoption", BigReason = "overcrowded", Color = Color3.fromRGB(150, 105, 200), PoseRate = 8, PoseTimeout = 3 },
 
 	-- Temperament. A scared animal settles over SettleSeconds of clear air, gently flown;
 	-- a storm unsettles any animal by StormUnsettle a second, and a rough landing by
@@ -148,6 +164,18 @@ local Config = {
 		{ Name = "Smokey", Kind = "grey cat", Space = 0.5, Weight = 25 },
 		{ Name = "Hazel", Kind = "spaniel", Space = 1, Weight = 55 },
 		{ Name = "Tucker", Kind = "puppy", Space = 0.5, Weight = 22 },
+		-- Team animals travel only on the requests that pilots share, so that no animal
+		-- is ever on a pilot's own board and on a shared one at once.
+		{ Name = "Maple", Kind = "labrador", Space = 2, Weight = 110, Team = true },
+		{ Name = "Finn", Kind = "collie", Space = 2, Weight = 100, Team = true },
+		{ Name = "Daisy", Kind = "beagle", Space = 1, Weight = 50, Team = true },
+		{ Name = "Rusty", Kind = "terrier", Space = 1, Weight = 40, Team = true },
+		{ Name = "Willow", Kind = "spaniel", Space = 1, Weight = 55, Team = true },
+		{ Name = "Mittens", Kind = "tabby cat", Space = 0.5, Weight = 25, Team = true },
+		{ Name = "Ash", Kind = "grey cat", Space = 0.5, Weight = 25, Team = true },
+		{ Name = "Thumper", Kind = "rabbit", Space = 0.5, Weight = 15, Team = true },
+		{ Name = "Pip", Kind = "puppy", Space = 0.5, Weight = 22, Team = true },
+		{ Name = "Poppy", Kind = "kitten", Space = 0.5, Weight = 12, Team = true },
 	},
 
 	-- Sound. Placeholder Creator Store audio; an empty id leaves that sound out.

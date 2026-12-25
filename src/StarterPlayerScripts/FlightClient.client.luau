@@ -1,6 +1,7 @@
--- Grey-box flight prototype: plane, camera, controls, HUD, the request board and the
--- flight each request sends the pilot on.
--- Everything here is local to the player; nothing is replicated yet.
+-- Rescue Flight client: the plane, camera, controls, HUD, the request board and the
+-- flight each request sends the pilot on. The plane is flown here, on the player's own
+-- device. Sound, weather, the guide, the views and the airfields' life are in modules
+-- (ReplicatedStorage.RescueFlight.Client).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +18,13 @@ local Requests = require(shared:WaitForChild("Requests"))
 local Logbook = require(shared:WaitForChild("Logbook"))
 local PlaneModels = require(shared:WaitForChild("PlaneModels"))
 local ShelterStaff = require(shared:WaitForChild("ShelterStaff"))
+-- The client is split into modules, kept in ReplicatedStorage.RescueFlight.Client.
+local client = shared:WaitForChild("Client")
+local Ui = require(client:WaitForChild("Ui"))
+local new, THEME = Ui.new, Ui.THEME
+-- What the modules need that changes as the game goes on (the mission, the logbook):
+-- views.sync, further down, keeps it current.
+local live = {}
 
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("FlightContext")
 local steerAction = context:WaitForChild("Steer")
@@ -25,15 +33,6 @@ local actAction = context:WaitForChild("Act")
 local treatAction = context:WaitForChild("Treat")
 
 local STICK_RADIUS = 70 -- pixels of drag for full deflection
-
-local function new(class, props, parent)
-	local inst = Instance.new(class)
-	for key, value in props do
-		inst[key] = value
-	end
-	inst.Parent = parent
-	return inst
-end
 
 local stripsByName = {}
 for _, strip in Config.Strips do
@@ -65,9 +64,24 @@ local function buildPlane(to)
 	for _, entry in planeParts do
 		entry.part:Destroy()
 	end
-	planeParts = PlaneModels.build(plane.Key, world, ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes"))
+	planeParts = PlaneModels.build(plane.Key, world, ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes"), Config.PlaneScale)
 end
 buildPlane(plane)
+
+-- The planes' and animals' textures are fetched at the start, so that none is first
+-- seen plain.
+task.spawn(function()
+	local assets = {}
+	for _, name in { "PlaneMeshes", "AnimalModels" } do
+		local folder = shared:FindFirstChild(name)
+		if folder then
+			table.insert(assets, folder)
+		end
+	end
+	pcall(function()
+		game:GetService("ContentProvider"):PreloadAsync(assets)
+	end)
+end)
 
 local markers = {} -- strip name labels, made once the HUD exists
 
@@ -106,64 +120,11 @@ local function lightGates(set)
 	end
 end
 
--- Storm cells are rebuilt for each board, animals for each request.
-local stormFolder = new("Folder", { Name = "Storm" }, world)
+-- Animals are rebuilt for each request.
 local crateFolder = new("Folder", { Name = "Animals" }, world)
 
--- Streaks hanging in the air ahead of the plane: they show airspeed as they pass.
-local STREAK_COUNT = 16
-local streaks = {}
-for index = 1, STREAK_COUNT do
-	streaks[index] = {
-		part = new("Part", {
-			Name = "Streak",
-			Size = Vector3.new(0.25, 0.25, 10),
-			Color = Color3.new(1, 1, 1),
-			Material = Enum.Material.Neon,
-			Transparency = 1,
-			Anchored = true,
-			CanCollide = false,
-			CanQuery = false,
-			CastShadow = false,
-		}, world),
-	}
-end
-
--- Sound. Asset ids live in Config.Sounds; an empty id leaves that sound out.
-local audioOut = new("AudioDeviceOutput", { Name = "FlightAudioOut" }, world)
-local function loopingSound(name, asset)
-	if not asset or asset == "" then
-		return nil
-	end
-	local audio = new("AudioPlayer", { Name = name, Asset = asset, Looping = true, Volume = 0 }, world)
-	new("Wire", { SourceInstance = audio, TargetInstance = audioOut }, audio)
-	audio:Play()
-	return audio
-end
-local engineSound = loopingSound("Engine", Config.Sounds.Engine)
-local stormSound = loopingSound("StormWind", Config.Sounds.Storm)
-
--- One-shot effects, by their name in Config.Sounds. Each has one player, made at the
--- start so it has loaded by the time it is wanted; playing it again starts it over.
-local effects = {}
+local sounds = require(client:WaitForChild("Sounds")).new(Config, world)
 local soundFlags = {}
-for name, asset in Config.Sounds do
-	if name ~= "Engine" and name ~= "Storm" and asset ~= "" then
-		local audio = new("AudioPlayer", { Name = name, Asset = asset, Volume = 0.5 }, world)
-		new("Wire", { SourceInstance = audio, TargetInstance = audioOut }, audio)
-		effects[name] = audio
-	end
-end
-local function playSound(name, volume, speed)
-	local audio = effects[name]
-	if not audio then
-		return
-	end
-	audio.Volume = volume or 0.5
-	audio.PlaybackSpeed = speed or 1
-	audio.TimePosition = 0
-	audio:Play()
-end
 
 ---------------------------------------------------------------------------
 -- HUD
@@ -274,60 +235,6 @@ for _, strip in Config.Strips do
 	markers[strip.Name] = entry.label
 end
 
--- One look for every menu: deep navy panels with a soft-lit header and a thin edge,
--- cards outlined in the colour of what they are about, and buttons with a little depth.
-local THEME = {
-	Panel = Color3.fromRGB(16, 24, 38),
-	Header = Color3.fromRGB(44, 66, 104),
-	Edge = Color3.fromRGB(120, 160, 210),
-	CardEdge = Color3.fromRGB(78, 92, 120),
-	Gold = Color3.fromRGB(255, 205, 90),
-}
-local function stylePanel(panel)
-	panel.BackgroundColor3 = THEME.Panel
-	new("UIStroke", { Color = THEME.Edge, Thickness = 1.5, Transparency = 0.45 }, panel)
-	local header = new("Frame", {
-		Name = "Header",
-		Size = UDim2.new(1, 0, 0, 64),
-		BackgroundColor3 = THEME.Header,
-		BorderSizePixel = 0,
-		ZIndex = panel.ZIndex,
-	}, panel)
-	new("UICorner", { CornerRadius = UDim.new(0, 14) }, header)
-	new("UIGradient", {
-		Rotation = 90,
-		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) }),
-	}, header)
-end
-local function styleCard(card, accent)
-	new("UIStroke", {
-		Color = if accent then accent:Lerp(Color3.new(1, 1, 1), 0.25) else THEME.CardEdge,
-		Thickness = 1.5,
-		Transparency = 0.25,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-	}, card)
-	new("UIGradient", {
-		Rotation = 90,
-		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(196, 204, 226)),
-	}, card)
-end
-local function styleButton(b)
-	new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1, Transparency = 0.7, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
-	new("UIGradient", {
-		Rotation = 90,
-		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(205, 210, 220)),
-	}, b)
-end
--- A small picture for each kind of animal, for the request cards.
-local function kindIcon(kind)
-	if kind:find("cat") or kind:find("kitten") then
-		return "\u{1F408}"
-	elseif kind:find("rabbit") then
-		return "\u{1F407}"
-	end
-	return "\u{1F415}"
-end
-
 local function button(name, text, position, size, color)
 	local b = new("TextButton", {
 		Name = name,
@@ -342,7 +249,7 @@ local function button(name, text, position, size, color)
 		ZIndex = 5,
 	}, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 14) }, b)
-	styleButton(b)
+	Ui.styleButton(b)
 	return b
 end
 
@@ -473,7 +380,7 @@ local function mapDisc(center, radius, color, transparency)
 	return disc
 end
 
-local stormDiscs = {} -- rebuilt for each board
+local sky = require(client:WaitForChild("Sky")).new({ Config = Config, world = world, greyBox = greyBox, mapDisc = mapDisc })
 for _, strip in Config.Strips do
 	new("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -531,7 +438,7 @@ local function showPanel(panel, visible)
 		return
 	end
 	if visible then
-		playSound("Click", 0.35)
+		sounds.play("Click", 0.35)
 	end
 	if visible and not panel.Visible then
 		panel.GroupTransparency = 1
@@ -565,7 +472,7 @@ local resultPanel = new("CanvasGroup", {
 	ZIndex = 8,
 }, gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, resultPanel)
-stylePanel(resultPanel)
+Ui.stylePanel(resultPanel)
 local resultText = new("TextLabel", {
 	Name = "Text",
 	Position = UDim2.fromOffset(18, 14),
@@ -594,7 +501,7 @@ local boardPanel = new("CanvasGroup", {
 	ZIndex = 8,
 }, gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, boardPanel)
-stylePanel(boardPanel)
+Ui.stylePanel(boardPanel)
 new("TextLabel", {
 	Name = "Title",
 	Position = UDim2.fromOffset(14, 6),
@@ -789,7 +696,7 @@ logbookButton = new("TextButton", {
 	ZIndex = 9,
 }, boardPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, logbookButton)
-styleButton(logbookButton)
+Ui.styleButton(logbookButton)
 
 local logbookPanel = new("CanvasGroup", {
 	Name = "Logbook",
@@ -802,7 +709,7 @@ local logbookPanel = new("CanvasGroup", {
 	ZIndex = 20,
 }, gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, logbookPanel)
-stylePanel(logbookPanel)
+Ui.stylePanel(logbookPanel)
 new("TextLabel", {
 	Name = "Title",
 	Position = UDim2.fromOffset(14, 6),
@@ -828,7 +735,7 @@ local logbookClose = new("TextButton", {
 	ZIndex = 21,
 }, logbookPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, logbookClose)
-styleButton(logbookClose)
+Ui.styleButton(logbookClose)
 local logbookTotals = new("TextLabel", {
 	Name = "Totals",
 	Position = UDim2.fromOffset(14, 36),
@@ -903,7 +810,7 @@ local function showLogbook(visible)
 			ZIndex = 21,
 		}, logbookList)
 		new("UICorner", { CornerRadius = UDim.new(0, 8) }, row)
-		styleCard(row, words.color)
+		Ui.styleCard(row, words.color)
 		new("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, row)
 		new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, row)
 		local head = new("Frame", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 22 }, row)
@@ -998,7 +905,7 @@ local hangarButton = new("TextButton", {
 	ZIndex = 9,
 }, boardPanel)
 new("UICorner", { CornerRadius = UDim.new(0, 8) }, hangarButton)
-styleButton(hangarButton)
+Ui.styleButton(hangarButton)
 
 -- The hangar is a room (studio/build_hangar.luau). The camera goes inside, the planes
 -- are shown there one at a time, turning slowly, and this panel says what each one is.
@@ -1014,7 +921,7 @@ local hangarPanel = new("CanvasGroup", {
 	ZIndex = 20,
 }, views.gui)
 new("UICorner", { CornerRadius = UDim.new(0, 14) }, hangarPanel)
-stylePanel(hangarPanel)
+Ui.stylePanel(hangarPanel)
 
 local showHangar
 local hangarAction
@@ -1048,7 +955,7 @@ do
 			ZIndex = 21,
 		}, hangarPanel)
 		new("UICorner", { CornerRadius = UDim.new(0, 8) }, b)
-		styleButton(b)
+		Ui.styleButton(b)
 		return b
 	end
 	local title = words("Title", UDim2.fromOffset(66, 10), UDim2.fromOffset(330, 26), 21, Color3.new(1, 1, 1))
@@ -1075,7 +982,7 @@ do
 		if shownKey ~= entry.Key then
 			clearDisplay()
 			shownKey = entry.Key
-			views.display = PlaneModels.build(entry.Key, world, ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes"))
+			views.display = PlaneModels.build(entry.Key, world, ReplicatedStorage.RescueFlight:FindFirstChild("PlaneMeshes"), Config.PlaneScale)
 		end
 		local owned = table.find(logbook.Planes, entry.Key) ~= nil
 		local flying = logbook.Plane == entry.Key
@@ -1166,7 +1073,7 @@ do
 
 	local function step(by)
 		index = (index - 1 + by) % #Config.Planes + 1
-		playSound("Click", 0.35)
+		sounds.play("Click", 0.35)
 		draw()
 	end
 	previous.Activated:Connect(function()
@@ -1332,7 +1239,7 @@ views.greet = function(request)
 	local strip = stripsByName[request.Dropoff]
 	local bigger = animalScale() / Config.AnimalModelScale
 	local count = #request.Animals
-	for index, who in ShelterStaff.Waiting[request.Reason.Key] or {} do
+	for index, who in ShelterStaff.Waiting[request.Greeter or request.Reason.Key] or {} do
 		local scale = Config.StaffScale * bigger * who.Scale
 		local home = shelterSpot(strip, count + who.Along * bigger, count) - FlightModel.right(strip.Yaw) * (who.Out or 0) * bigger - Vector3.new(0, 3, 0)
 		local person = {
@@ -1600,7 +1507,7 @@ local function steppedOut(entry)
 	local kind = entry.animal.Kind
 	local voice = if kind:find("cat") or kind == "kitten" then "Meow" elseif kind == "rabbit" then nil else "Bark"
 	if voice then
-		playSound(voice, 0.5, 0.9 + (entry.index % 3) * 0.1)
+		sounds.play(voice, 0.5, 0.9 + (entry.index % 3) * 0.1)
 	end
 	task.delay(1.3, function()
 		if not entry.goal or not table.find(animalEntries, entry) then
@@ -1661,7 +1568,8 @@ local function placeCrates(stripName, besidePlane, from, animals, arriving)
 		if besidePlane then
 			-- Fanned out, the nearest one widest, so none hides behind another from the cockpit.
 			local fan = (#animals - index) * 5.5 * animalScale()
-			spot = planeSpot + side * (strip.Width / 2 + 6 + fan) + fwd * (14 + index * 16)
+			-- Clear of the wingtip, whichever plane it is.
+			spot = planeSpot + side * (math.max(strip.Width / 2, PlaneModels.halfSpan(planeParts)) + 8 + fan) + fwd * (14 + index * 16)
 		else
 			spot = shelterSpot(strip, index, #animals)
 		end
@@ -1784,80 +1692,6 @@ local function say(text, seconds)
 	messageUntil = os.clock() + (seconds or 4)
 end
 
--- Windsocks built by studio/build_airports.luau: each streams from the top of its
--- pole, downwind, and droops when the wind is light.
-local windsocks = {}
-for _, strip in Config.Strips do
-	local airfield = greyBox:WaitForChild(strip.Name):FindFirstChild("Airfield")
-	local sock = airfield and airfield:FindFirstChild("Windsock")
-	if sock and sock:GetAttribute("Pivot") then
-		table.insert(windsocks, sock)
-	end
-end
-local function setWindsocks()
-	local wind = weather.wind
-	local strength = math.clamp(wind.Magnitude / 20, 0, 1)
-	local along = if wind.Magnitude > 0.5 then wind.Unit else Vector3.xAxis
-	local droop = math.rad(75 * (1 - strength))
-	for _, sock in windsocks do
-		local pivot = sock:GetAttribute("Pivot")
-		-- A cylinder's axis is its x: point that downwind, tipped down by the droop.
-		local level = CFrame.lookAt(pivot, pivot + along) * CFrame.Angles(0, math.rad(90), 0)
-		sock.CFrame = level * CFrame.Angles(0, 0, -droop) * CFrame.new(sock.Size.X / 2, 0, 0)
-	end
-end
-
-local function drawStorm()
-	setWindsocks()
-	stormFolder:ClearAllChildren()
-	for _, disc in stormDiscs do
-		disc:Destroy()
-	end
-	table.clear(stormDiscs)
-	for index, cell in weather.cells do
-		-- The rain: a faint column that shows exactly where the storm is.
-		new("Part", {
-			Name = "Cell",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(330, cell.Radius * 2, cell.Radius * 2),
-			CFrame = CFrame.new(cell.Center + Vector3.new(0, 165, 0)) * CFrame.Angles(0, 0, math.pi / 2),
-			Color = Color3.fromRGB(70, 76, 92),
-			Material = Enum.Material.SmoothPlastic,
-			Transparency = 0.72,
-			Anchored = true,
-			CanCollide = false,
-			CanQuery = false,
-			CastShadow = false,
-		}, stormFolder)
-		-- The cloud: dark billows heaped above the rain, over the highest flying height.
-		local puffs = Random.new(index * 97 + math.floor(cell.Center.X))
-		for puff = 1, 9 do
-			local angle = puff / 9 * math.pi * 2 + puffs:NextNumber(-0.3, 0.3)
-			local out = if puff == 1 then 0 else cell.Radius * puffs:NextNumber(0.35, 0.8)
-			local size = cell.Radius * puffs:NextNumber(0.55, 0.85)
-			local shade = puffs:NextInteger(105, 145)
-			new("Part", {
-				Name = "Puff",
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(size, size, size) * 1.6,
-				Position = cell.Center + Vector3.new(math.cos(angle) * out, 330 + size * 0.55 + puffs:NextNumber(0, 60), math.sin(angle) * out),
-				Color = Color3.fromRGB(shade, shade + 2, shade + 8),
-				Material = Enum.Material.SmoothPlastic,
-				Anchored = true,
-				CanCollide = false,
-				CanQuery = false,
-				CastShadow = false,
-			}, stormFolder)
-		end
-		local disc = mapDisc(cell.Center, cell.Radius, Color3.fromRGB(105, 110, 130), 0)
-		disc.ZIndex = 4
-		table.insert(stormDiscs, disc)
-	end
-	for _, streak in streaks do
-		streak.pos = nil
-	end
-end
-
 -- Ends the mission. The result panel waits for `delay` seconds first, so the animals
 -- can be seen arriving before it covers them.
 local resultShowAt = nil
@@ -1871,10 +1705,6 @@ local resultHead, resultPayout, resultTime = { "", "" }, 0, 0
 local resultCountStart = nil
 local shownCoins, coinFrom, coinTarget, coinStart = 0, 0, 0, 0
 local coinsHeld = false
-local function countEase(t)
-	t = math.clamp(t, 0, 1)
-	return 1 - (1 - t) ^ 3
-end
 local function writeResult(payoutShown)
 	-- The title sits in the lit header, the story under it, and the payout in gold.
 	resultText.Text = string.format(
@@ -1900,6 +1730,10 @@ local function finish(title, payout, detail, delay, toStrip, delivered, animals)
 	end
 	coinsHeld = true
 	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes))
+	if mission.request.Team and remotes then
+		-- A load from a job the pilots share: the server moves the animals on.
+		remotes.FinishTeamJob:FireServer(delivered, mission.calm)
+	end
 	resultHead, resultPayout, resultTime = { title, detail }, payout, mission.elapsed
 	writeResult(0)
 	resultShowAt = os.clock() + (delay or 0)
@@ -1925,6 +1759,10 @@ local function acceptRequest(index)
 	if mission.phase ~= "board" or not request then
 		return
 	end
+	if request.Team and not request.Team.Claimed then
+		views.claimTeam(index, request) -- the server says who gets them; then this runs again
+		return
+	end
 	if request.Reason.StormBurn then
 		weather = { wind = weather.wind, cells = weather.cells, burnFactor = request.Reason.StormBurn }
 		state.weather = weather
@@ -1941,29 +1779,31 @@ local function acceptRequest(index)
 	mission.animals = request.Animals
 	mission.waiting = table.clone(request.Animals)
 	for _, animal in request.Animals do
-		mission.calm[animal.Name] = Requests.startCalm(request.Moods[animal.Name])
+		-- Animals on a relay arrive as calm as the last pilot left them.
+		mission.calm[animal.Name] = (request.Calm and request.Calm[animal.Name]) or Requests.startCalm(request.Moods[animal.Name])
 		mission.said[animal.Name] = mission.calm[animal.Name]
 	end
 	state.loadBurn = 1
 	showPanel(boardPanel, false)
-	playSound("Click", 0.45)
+	sounds.play("Click", 0.45)
 	GuiService.SelectedObject = nil
 
-	faceAlongRunway(stripsByName[request.Pickup].Center)
+	-- The animals of a relay may be waiting right here, where the last pilot left them.
+	local here = state.strip == request.Pickup
+	faceAlongRunway(stripsByName[if here then request.Dropoff else request.Pickup].Center)
 
 	placeCrates(request.Pickup, false, nil, mission.waiting)
 	views.greet(request)
-	say(string.format("%s %s waiting at %s. Take off when you are ready.", Requests.names(mission.animals), if #mission.animals > 1 then "are" else "is", town(request.Pickup)), 8)
+	local are = if #mission.animals > 1 then "are" else "is"
+	if here then
+		placeCrates(request.Pickup, true, "previous", mission.waiting)
+		say(string.format("%s %s waiting here. Load up when you are ready.", Requests.names(mission.animals), are), 8)
+	else
+		say(string.format("%s %s waiting at %s. Take off when you are ready.", Requests.names(mission.animals), are, town(request.Pickup)), 8)
+	end
 end
 
-local function withCommas(number)
-	local text = tostring(math.round(number))
-	local count
-	repeat
-		text, count = string.gsub(text, "^(%d+)(%d%d%d)", "%1,%2")
-	until count == 0
-	return text
-end
+views.accept = acceptRequest
 
 -- One card on the board. Heights are fixed so that every card lines up.
 local function boardCard(index, request)
@@ -1971,14 +1811,15 @@ local function boardCard(index, request)
 	local reason = request.Reason
 	local card = new("TextButton", {
 		Name = "Card" .. index,
-		Size = UDim2.new(1 / Config.RequestCount, -8, 1, 0),
+		Size = UDim2.new(1 / math.max(Config.RequestCount, #requests), -8, 1, 0),
 		BackgroundColor3 = Color3.fromRGB(38, 46, 62),
 		Text = "",
 		LayoutOrder = index,
 		ZIndex = 9,
 	}, boardCards)
 	new("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
-	styleCard(card, reason.Color)
+	local team = request.Team
+	Ui.styleCard(card, if team then Config.Team.Color else reason.Color)
 	new("UISizeConstraint", { MaxSize = Vector2.new(320, math.huge) }, card)
 	local body = new("Frame", {
 		Position = UDim2.fromOffset(10, 8),
@@ -2006,16 +1847,16 @@ local function boardCard(index, request)
 	end
 	local white = Color3.new(1, 1, 1)
 	local soft = Color3.fromRGB(200, 208, 222)
-	local tag = line(reason.Label, Enum.Font.GothamBold, 12, 22, white)
+	local tag = line(if team then team.Label else reason.Label, Enum.Font.GothamBold, 12, 22, white)
 	tag.BackgroundTransparency = 0
-	tag.BackgroundColor3 = reason.Color
+	tag.BackgroundColor3 = if team then Config.Team.Color else reason.Color
 	tag.TextXAlignment = Enum.TextXAlignment.Center
 	tag.TextYAlignment = Enum.TextYAlignment.Center
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, tag)
 	line(string.format("%s to %s", town(request.Pickup), town(request.Dropoff)), Enum.Font.GothamBold, 15, 36, white)
 	local animals, scared = {}, 0
 	for _, animal in request.Animals do
-		table.insert(animals, string.format("%s %s the %s", kindIcon(animal.Kind), animal.Name, animal.Kind))
+		table.insert(animals, string.format("%s %s the %s", Ui.kindIcon(animal.Kind), animal.Name, animal.Kind))
 		scared += if request.Moods[animal.Name] == "scared" then 1 else 0
 	end
 	-- Three names fit at the usual size; a bigger group is set a little smaller.
@@ -2041,7 +1882,7 @@ local function boardCard(index, request)
 	else
 		sky = "The storm is on the direct route."
 	end
-	line(string.format("%s studs. %s", withCommas(request.Distance), sky), Enum.Font.GothamMedium, 12, 30, soft)
+	line(string.format("%s studs. %s", Ui.withCommas(request.Distance), sky), Enum.Font.GothamMedium, 12, 30, soft)
 	-- What the plane can carry decides how many trips the request takes.
 	line(
 		string.format("%s, %d lb", if request.Trips > 1 then request.Trips .. " trips" else "One trip", request.Weight),
@@ -2050,7 +1891,11 @@ local function boardCard(index, request)
 		16,
 		if request.Trips > 1 then Color3.fromRGB(255, 200, 90) else soft
 	)
-	line(string.format("Pays %d coins, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 13, 32, THEME.Gold)
+	if team then
+		line(string.format("Pays %d coins, +%d each when %s", request.Pay, team.Bonus, team.When), Enum.Font.GothamBold, 13, 32, THEME.Gold)
+	else
+		line(string.format("Pays %d coins, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 13, 32, THEME.Gold)
+	end
 	local accept = new("TextLabel", {
 		Name = "Accept",
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -2064,11 +1909,162 @@ local function boardCard(index, request)
 		ZIndex = 10,
 	}, card)
 	new("UICorner", { CornerRadius = UDim.new(0, 10) }, accept)
-	styleButton(accept)
+	Ui.styleButton(accept)
 	card.Activated:Connect(function()
 		acceptRequest(index)
 	end)
 	return card
+end
+
+-- Puts a card on the board for each request. Returns the first card.
+views.drawBoard = function()
+	for _, child in boardCards:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	local summary = {}
+	local first
+	for index, request in requests do
+		local card = boardCard(index, request)
+		first = first or card
+		table.insert(summary, string.format("%s%s:%s>%s", if request.Team then "team-" else "", request.Reason.Key, request.Pickup, request.Dropoff))
+	end
+	player:SetAttribute("Requests", table.concat(summary, ";"))
+	return first
+end
+
+-- Team requests: jobs that every pilot in the server shares (see TeamJobs on the
+-- server). The board offers one at a time, turn about: a load of it, sized to this
+-- plane. Accepting asks the server for the load, since another pilot may have got
+-- there first.
+views.teamTurn = 0
+-- Makes a request out of a load: `job` is the server's word on the job, `leg` the leg
+-- to fly, `names` the animals.
+views.teamRequest = function(job, leg, names, claimed)
+	local reason
+	for _, candidate in Config.Reasons do
+		if candidate.Key == job.Reason then
+			reason = candidate
+		end
+	end
+	local animals, moods, calm = {}, {}, {}
+	for _, name in names do
+		for _, animal in Config.Animals do
+			if animal.Name == name then
+				table.insert(animals, animal)
+				moods[name] = job.Moods[name]
+				calm[name] = job.Calm[name]
+			end
+		end
+	end
+	if not reason or #animals == 0 then
+		return nil
+	end
+	local stops = job.Stops
+	local legs = if stops then #stops - 1 else job.Legs
+	local from = if stops then stops[leg] else job.From
+	local to = if stops then stops[leg + 1] else job.To
+	local request = Requests.make(Config, state.strip, from, to, reason, animals, moods, plane, weather)
+	request.Calm = calm
+	local relay = job.Kind == "relay"
+	request.Team = {
+		Id = job.Id,
+		Kind = job.Kind,
+		Leg = leg,
+		Legs = legs,
+		Final = if stops then stops[#stops] else job.Final,
+		Total = job.Total or #animals,
+		Bonus = job.Bonus or Config.Team.Bonus,
+		Label = if relay then string.format("RELAY: LEG %d OF %d", leg, legs) else "ALL PILOTS HELP",
+		When = if relay then "the relay is done" else "all are out",
+		Claimed = claimed == true,
+	}
+	-- Part way along a relay it is a volunteer who meets the plane, not the family.
+	if relay and leg < legs then
+		request.Greeter = "overcrowded"
+	end
+	return request
+end
+views.offerTeam = function()
+	if not remotes then
+		return
+	end
+	local asked = mission
+	task.spawn(function()
+		local ok, jobs = pcall(function()
+			return remotes.GetTeamJobs:InvokeServer()
+		end)
+		-- The board may have moved on while the server was answering.
+		if not ok or type(jobs) ~= "table" or mission ~= asked or mission.phase ~= "board" then
+			return
+		end
+		views.teamTurn += 1
+		local offers = {}
+		for _, job in jobs do
+			for leg, names in job.Waiting do
+				if #names > 0 then
+					-- What this plane would take: the server decides the same way.
+					local waiting = views.teamRequest(job, leg, names)
+					local load = waiting and Requests.trips(Config, waiting.Animals, plane)[1] or {}
+					local most = math.max(waiting and waiting.Reason.MaxAnimals or 0, waiting and waiting.Reason.BigAnimals or 0)
+					local taking = {}
+					for index, animal in load do
+						if index <= most then
+							table.insert(taking, animal.Name)
+						end
+					end
+					local offer = views.teamRequest(job, leg, taking)
+					if offer then
+						offer.Team.Total = job.Total
+						table.insert(offers, offer)
+					end
+					break
+				end
+			end
+		end
+		if #offers == 0 then
+			return
+		end
+		-- Animals waiting right here, part way along a relay, come first.
+		local chosen = offers[(views.teamTurn - 1) % #offers + 1]
+		for _, offer in offers do
+			if offer.Pickup == state.strip then
+				chosen = offer
+			end
+		end
+		table.insert(requests, chosen)
+		views.drawBoard()
+	end)
+end
+views.claimTeam = function(index, request)
+	if views.claiming or not remotes then
+		return
+	end
+	views.claiming = true
+	task.spawn(function()
+		local ok, load = pcall(function()
+			return remotes.ClaimTeamJob:InvokeServer(request.Team.Id, request.Team.Leg)
+		end)
+		views.claiming = false
+		if mission.phase ~= "board" or requests[index] ~= request then
+			-- The pilot has gone on to something else: give the load back.
+			if ok and load then
+				remotes.FinishTeamJob:FireServer(false)
+			end
+			return
+		end
+		local claimed = ok and type(load) == "table" and views.teamRequest(load, load.Leg, load.Animals, true)
+		if not claimed then
+			table.remove(requests, index)
+			views.drawBoard()
+			say("Another pilot has just taken those animals.", 5)
+			return
+		end
+		claimed.Team.Total = request.Team.Total
+		requests[index] = claimed
+		views.accept(index)
+	end)
 end
 
 -- Rolls the day's weather and a fresh set of requests for wherever the plane is parked,
@@ -2087,7 +2083,7 @@ local function openBoard()
 	state.weather = weather
 	mission = idleMission()
 	player:SetAttribute("WeatherSeed", seed)
-	drawStorm()
+	sky.draw(weather)
 	clearAnimals()
 	views.ungreet()
 	resultShowAt = nil
@@ -2098,23 +2094,15 @@ local function openBoard()
 		shot.endAt = os.clock()
 	end
 
-	for _, child in boardCards:GetChildren() do
-		if child:IsA("GuiObject") then
-			child:Destroy()
-		end
-	end
-	local summary = {}
-	local first
-	for index, request in requests do
-		local card = boardCard(index, request)
-		first = first or card
-		table.insert(summary, string.format("%s:%s>%s", request.Reason.Key, request.Pickup, request.Dropoff))
-	end
-	player:SetAttribute("Requests", table.concat(summary, ";"))
+	local first = views.drawBoard()
 	showPanel(boardPanel, true)
 	-- With a gamepad, start with the first card selected so the stick can move between them.
 	if first and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
 		GuiService.SelectedObject = first
+	end
+	-- A pilot past their first flight is also offered a request that all pilots share.
+	if logbookLoaded and (logbook.Flights > 0 or player:GetAttribute("DebugSeed")) then
+		views.offerTeam()
 	end
 end
 
@@ -2212,7 +2200,7 @@ do
 		if fuelChoice > allowed then
 			fuelChoice = allowed
 		end
-		playSound("Click", 0.35)
+		sounds.play("Click", 0.35)
 	end
 	fuelAction.Pressed:Connect(cycleFuel)
 	-- Test hook: DebugFuel asks for a level outright.
@@ -2598,15 +2586,15 @@ local function updateHud(input)
 	local now = os.clock()
 	if resultCountStart then
 		local t = (now - resultCountStart) / COUNT_SECONDS
-		writeResult(math.floor(resultPayout * countEase(t) + 0.5))
+		writeResult(math.floor(resultPayout * Ui.countEase(t) + 0.5))
 		if t >= 0 and not soundFlags.counting and resultPayout > 0 then
 			soundFlags.counting = true
-			playSound("Coins", 0.5)
+			sounds.play("Coins", 0.5)
 		end
 		if t >= 1 then
 			resultCountStart = nil
 			if soundFlags.counting then
-				playSound("Chime", 0.4)
+				sounds.play("Chime", 0.4)
 			end
 			soundFlags.counting = false
 		end
@@ -2615,7 +2603,7 @@ local function updateHud(input)
 		if coinTarget ~= coins then
 			coinFrom, coinTarget, coinStart = shownCoins, coins, math.max(now, resultCountStart or now)
 		end
-		shownCoins = coinFrom + (coinTarget - coinFrom) * countEase((now - coinStart) / COUNT_SECONDS)
+		shownCoins = coinFrom + (coinTarget - coinFrom) * Ui.countEase((now - coinStart) / COUNT_SECONDS)
 	end
 
 	local cargoLine = ""
@@ -2697,707 +2685,77 @@ local function updateHud(input)
 	end
 end
 
-local streakRandom = Random.new()
-local function updateStreaks(dt)
-	local flying = state.mode == "flying"
-	local airVel = if flying then state.vel - weather.wind else state.vel
-	local speed = airVel.Magnitude
-	if state.mode == "parked" or speed < 30 then
-		for _, streak in streaks do
-			streak.part.Transparency = 1
-			streak.pos = nil
-		end
+-- The parts of the client kept in modules: the first-flight guide, the title, hangar and
+-- cockpit views, and the life around the airfields.
+views.sync = function()
+	live.mission, live.requests, live.weather = mission, requests, weather
+	live.logbook, live.logbookLoaded = logbook, logbookLoaded
+	live.planeParts, live.shot = planeParts, shot
+	live.animalEntries, live.animalStrip, live.loadingUntil = animalEntries, animalStrip, loadingUntil
+end
+views.sync()
+local coach = require(client:WaitForChild("Coach")).new({
+	gui = gui,
+	map = map,
+	boardPanel = boardPanel,
+	actButton = actButton,
+	hudScale = hudScale,
+	statusText = statusText,
+	stripsByName = stripsByName,
+	player = player,
+	state = state,
+}, live)
+require(client:WaitForChild("Views")).install(views, {
+	Config = Config,
+	context = context,
+	gui = gui,
+	fullGui = fullGui,
+	player = player,
+	state = state,
+	actAction = actAction,
+	sounds = sounds,
+	button = button,
+}, live)
+local ambient = require(client:WaitForChild("Ambient")).new(Config, world, greyBox)
+
+-- Other pilots' planes, and news of the jobs pilots share. Both need the server.
+task.spawn(function()
+	local folder = shared:WaitForChild("Remotes", 10)
+	local poseRemote = folder and folder:WaitForChild("Pose", 10)
+	local news = folder and folder:WaitForChild("TeamNews", 10)
+	if not poseRemote or not news then
 		return
 	end
-	local dir = airVel.Unit
-	local side = dir:Cross(Vector3.yAxis).Unit
-	local drift = if flying then weather.wind * dt else Vector3.zero
-	for _, streak in streaks do
-		local rel = if streak.pos then streak.pos + drift - state.pos else nil
-		if not rel or rel:Dot(dir) < -60 or rel.Magnitude > 280 then
-			rel = dir * streakRandom:NextNumber(if rel then 180 else 40, 260)
-				+ side * streakRandom:NextNumber(-80, 80)
-				+ Vector3.new(0, streakRandom:NextNumber(-30, 40), 0)
-		end
-		streak.pos = state.pos + rel
-		streak.part.Size = Vector3.new(0.25, 0.25, 3 + speed * 0.1)
-		streak.part.CFrame = CFrame.lookAt(streak.pos, streak.pos + dir)
-		streak.part.Transparency = if state.boosting then 0.3 else 0.65
-	end
-end
-
--- The storm's look: the day darkens and loses its colour, the air thickens, rain
--- streams past the plane, and now and then the cloud lights up. It all fades in and
--- out with the storm, over the clear-day look set by studio/build_lighting.luau.
-local Lighting = game:GetService("Lighting")
-local stormGrade = new("ColorCorrectionEffect", { Name = "StormGrade" }, Lighting)
-local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
-local clearDensity = if atmosphere then atmosphere.Density else 0
-local clearHaze = if atmosphere then atmosphere.Haze else 0
-local stormLook = 0 -- 0 in clear air, 1 deep in the storm
-local flash, nextFlash = 0, 0
-local rainRandom = Random.new()
-local rain = {}
-for index = 1, 56 do
-	rain[index] = {
-		part = new("Part", {
-			Name = "Rain",
-			Size = Vector3.new(0.16, 0.16, 6),
-			Color = Color3.fromRGB(205, 218, 238),
-			Material = Enum.Material.SmoothPlastic,
-			Transparency = 1,
-			Anchored = true,
-			CanCollide = false,
-			CanQuery = false,
-			CanTouch = false,
-			CastShadow = false,
-		}, world),
-	}
-end
-
-local function updateWeatherLook(dt)
-	local target = if state.inStorm then 1 else 0
-	if target == 0 and stormLook == 0 then
-		return
-	end
-	stormLook += (target - stormLook) * math.min(1, 1.6 * dt)
-	if target == 0 and stormLook < 0.01 then
-		stormLook = 0
-	end
-
-	-- One soft flash every so often, never a flicker, and none at all for players
-	-- who have asked for reduced motion.
-	local now = os.clock()
-	if state.inStorm and not GuiService.ReducedMotionEnabled then
-		if now >= nextFlash then
-			if nextFlash > 0 then
-				flash = 1
-			end
-			nextFlash = now + rainRandom:NextNumber(6, 12)
-		end
-	else
-		nextFlash = 0
-	end
-	flash = math.max(0, flash - 3.5 * dt)
-
-	stormGrade.Brightness = (-0.1 + 0.2 * flash) * stormLook
-	stormGrade.Contrast = 0.06 * stormLook
-	stormGrade.Saturation = -0.38 * stormLook
-	stormGrade.TintColor = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(194, 206, 228), stormLook)
-	if atmosphere then
-		atmosphere.Density = clearDensity + 0.2 * stormLook
-		atmosphere.Haze = clearHaze + 1.2 * stormLook
-	end
-
-	-- Rain falls with the wind; seen from a moving plane it streaks back past the wings.
-	local fall = Vector3.new(0, -150, 0) + weather.wind
-	local past = fall - state.vel
-	local pastDir = if past.Magnitude > 1 then past.Unit else -Vector3.yAxis
-	local side = pastDir:Cross(Vector3.yAxis)
-	side = if side.Magnitude > 0.01 then side.Unit else Vector3.xAxis
-	local up = side:Cross(pastDir)
-	local length = 5 + past.Magnitude * 0.035
-	for _, drop in rain do
-		if stormLook == 0 then
-			drop.part.Transparency = 1
-			drop.pos = nil
-			continue
-		end
-		local rel = if drop.pos then drop.pos + fall * dt - state.pos else nil
-		if not rel or rel:Dot(pastDir) > 70 or rel.Magnitude > 190 then
-			rel = -pastDir * rainRandom:NextNumber(if rel then 110 else -60, 170)
-				+ side * rainRandom:NextNumber(-75, 75)
-				+ up * rainRandom:NextNumber(-45, 55)
-		end
-		drop.pos = state.pos + rel
-		drop.part.Size = Vector3.new(0.16, 0.16, length)
-		drop.part.CFrame = CFrame.lookAt(drop.pos, drop.pos + pastDir)
-		drop.part.Transparency = 1 - 0.5 * stormLook
-	end
-end
-
-local function updateSound(dt)
-	local blend = math.min(1, 3 * dt)
-	if engineSound then
-		local volume = if state.mode == "gliding" then 0 elseif state.mode == "parked" then 0.15 else 0.4
-		engineSound.Volume += (volume - engineSound.Volume) * blend
-		engineSound.PlaybackSpeed = 0.7 + 0.5 * state.speed / Config.CruiseSpeed
-	end
-	if stormSound then
-		local volume = if state.inStorm then 0.6 elseif state.mode == "gliding" then 0.25 else 0
-		stormSound.Volume += (volume - stormSound.Volume) * blend
-	end
-end
-
----------------------------------------------------------------------------
--- The first-flight guide: a small card under the minimap that walks a new pilot
--- through one rescue, a step at a time. It follows what the pilot is doing rather
--- than making them wait, shows only until the first flight is in the logbook, and
--- can be skipped.
----------------------------------------------------------------------------
-
-local coach = new("Frame", {
-	Name = "Coach",
-	Position = UDim2.fromOffset(16, 56 + map.Size.Y.Offset + 8),
-	Size = UDim2.fromOffset(150, 0),
-	AutomaticSize = Enum.AutomaticSize.Y,
-	BackgroundColor3 = THEME.Panel,
-	BackgroundTransparency = 0.08,
-	BorderSizePixel = 0,
-	Visible = false,
-	ZIndex = 6,
-}, gui)
-new("UICorner", { CornerRadius = UDim.new(0, 10) }, coach)
-new("UIStroke", { Color = THEME.Gold, Thickness = 1.5, Transparency = 0.3 }, coach)
-new("UIPadding", { PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, coach)
-new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, coach)
-local function coachLine(order, font, size, color)
-	return new("TextLabel", {
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1,
-		Font = font,
-		TextSize = size,
-		TextColor3 = color,
-		TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Text = "",
-		LayoutOrder = order,
-		ZIndex = 7,
-	}, coach)
-end
-local coachTitle = coachLine(1, Enum.Font.GothamBold, 11, THEME.Gold)
-local coachText = coachLine(2, Enum.Font.GothamMedium, 13, Color3.new(1, 1, 1))
-local coachSkip = new("TextButton", {
-	Name = "Skip",
-	Size = UDim2.new(1, 0, 0, 22),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 11,
-	TextColor3 = Color3.fromRGB(170, 182, 204),
-	TextXAlignment = Enum.TextXAlignment.Left,
-	Text = "Skip the guide",
-	LayoutOrder = 3,
-	ZIndex = 7,
-}, coach)
--- off: skipped, or finished. latched: the guided flight is under way, so stay with it
--- to the end. shown: the words on the card now. tips: the one-line tips already given.
-local coachState = { off = false, latched = false, shown = nil, steps = 6, tips = {}, tip = nil, tipUntil = 0 }
-coachSkip.Activated:Connect(function()
-	if coachState.tip then
-		coachState.tipUntil = 0 -- "Got it"
-	else
-		coachState.off = true
-	end
-end)
--- A gold outline that pulses round whatever the guide is talking about.
-coachState.glow = new("Frame", {
-	Name = "CoachGlow",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.new(1, 10, 1, 10),
-	BackgroundTransparency = 1,
-	Active = false,
-	Visible = false,
-	ZIndex = 30,
-})
-new("UICorner", { CornerRadius = UDim.new(0, 16) }, coachState.glow)
-new("UIStroke", { Color = THEME.Gold, Thickness = 3 }, coachState.glow)
-
--- Which step the pilot is on, and what to say about it.
-coachState.step = function()
-	if coachState.off or not logbookLoaded or (logbook.Flights > 0 and not coachState.latched) then
-		return nil
-	end
-	local request = mission.request
-	if mission.phase == "board" then
-		if logbook.Flights > 0 then
-			coachState.off = true
-			return nil
-		end
-		if #requests == 1 then
-			return 1, "Welcome, pilot. Dispatch has an easy first job for you. Choose the card to accept it.", "card"
-		end
-		return 1, "Welcome, pilot. Dispatch has animals that need a flight. Read the cards and choose one to accept.", "card"
-	elseif not request then
-		return nil
-	end
-	coachState.latched = true
-	if mission.done then
-		return coachState.steps + 1, "Well done. That flight is in your logbook. Coins buy bigger planes in the Hangar."
-	end
-	local input = UserInputService.PreferredInput
-	local outbound = mission.phase == "outbound"
-	local goal = stripsByName[if outbound then request.Pickup else request.Dropoff]
-	if state.mode == "parked" then
-		if outbound and state.strip == request.Pickup then
-			return 5, "Press Load animals. They will hop aboard.", "act"
-		end
-		local steer = if input == Enum.PreferredInput.Touch
-			then "drag anywhere on the screen"
-			elseif input == Enum.PreferredInput.Gamepad then "use the left stick"
-			else "use W A S D or the arrow keys"
-		return if outbound then 2 else 6, string.format("Press Take off for %s. To steer, %s.", goal.Town, steer), "act"
-	elseif FlightModel.flatDistance(goal.Center, state.pos) < 1300 then
-		return if outbound then 4 else 6, string.format("To land at %s, come down low and fly through the gates to the runway. The plane sets down by itself. Lined up means a smooth landing.", goal.Town)
-	elseif outbound then
-		return 3, string.format("Follow the gold marker to %s. The fuel bar is your range, and storms drain it faster.", goal.Town)
-	end
-	return 6, string.format("Fly gently to %s: animals settle in smooth air. If one is scared, press Treat.", goal.Town)
-end
-
--- After the guided flight, a few one-line tips, each given once, the first time it is
--- of use, to pilots with only a handful of flights.
-coachState.pick = function()
-	local now = os.clock()
-	if coachState.tip and now < coachState.tipUntil then
-		return coachState.tip
-	end
-	coachState.tip = nil
-	if not logbookLoaded or logbook.Flights > 3 or not mission.request or mission.done then
-		return nil
-	end
-	local input = UserInputService.PreferredInput
-	local function how(touch, pad, keys)
-		return if input == Enum.PreferredInput.Touch then touch elseif input == Enum.PreferredInput.Gamepad then pad else keys
-	end
-	local seen = coachState.tips
-	local id, text
-	if not seen.treat and state.mode == "flying" and mission.treats > 0 then
-		for _, animal in mission.aboard do
-			if mission.calm[animal.Name] < 0.5 then
-				id, text = "treat", string.format("%s is scared. %s to give a treat.", animal.Name, how("Tap Treat", "Press Y", "Press T"))
-				break
-			end
-		end
-	end
-	if not id and logbook.Flights >= 1 then
-		if not seen.tanks and state.mode == "parked" then
-			id, text = "tanks", how("Tap Tanks", "Press B", "Press F") .. " to carry less fuel on a short hop: the plane flies faster, with less to spare for a storm."
-		elseif not seen.cockpit and state.mode == "flying" then
-			id, text = "cockpit", how("Tap Cockpit", "Press D-pad up", "Press V") .. " to fly from the pilot's seat."
-		end
-	end
-	if not id then
-		return nil
-	end
-	seen[id] = true
-	coachState.tip, coachState.tipUntil = text, now + 9
-	return text
-end
-
-local function updateCoach()
-	local step, text, target = coachState.step()
-	local tip = nil
-	if not step then
-		tip = coachState.pick()
-		text = tip
-	end
-	coach.Visible = text ~= nil
-	-- The outline goes round the request board, or the button the step is about.
-	local glowOn = if target == "card" then boardPanel elseif target == "act" and actButton.Visible then actButton else nil
-	if coachState.glow.Parent ~= glowOn then
-		coachState.glow.Parent = glowOn
-		-- Inside the board's edge, which clips; outside a button's.
-		coachState.glow.Size = if glowOn == boardPanel then UDim2.new(1, -6, 1, -6) else UDim2.new(1, 10, 1, 10)
-	end
-	coachState.glow.Visible = glowOn ~= nil
-	if glowOn and not GuiService.ReducedMotionEnabled then
-		coachState.glow.UIStroke.Transparency = 0.3 + 0.35 * math.sin(os.clock() * 5)
-	end
-	if not text then
-		if coachState.shown then
-			coachState.shown = nil
-			player:SetAttribute("CoachStep", 0)
-			player:SetAttribute("CoachTip", "")
-		end
-		return
-	end
-	-- Narrow beside the request board, wider once the view is clear. It sits under the
-	-- minimap, except on a short screen, where the message line runs through there: then
-	-- it goes under the status lines on the right.
-	local width = if mission.phase == "board" then 150 else 250
-	if coach.Size.X.Offset ~= width then
-		coach.Size = UDim2.fromOffset(width, 0)
-	end
-	local short = mission.phase ~= "board" and workspace.CurrentCamera.ViewportSize.Y / hudScale.Scale < 560
-	local position = if short
-		then UDim2.new(1, -16, 0, 56 + math.ceil(statusText.TextBounds.Y / hudScale.Scale) + 10) -- TextBounds is in screen pixels
-		else UDim2.fromOffset(16, 56 + map.Size.Y.Offset + 8)
-	if coach.Position ~= position then
-		coach.AnchorPoint = Vector2.new(if short then 1 else 0, 0)
-		coach.Position = position
-	end
-	if coachState.shown ~= text then
-		coachState.shown = text
-		coachTitle.Text = if tip
-			then "TIP"
-			elseif step > coachState.steps then "FIRST FLIGHT: DONE"
-			else string.format("FIRST FLIGHT: %d OF %d", step, coachState.steps)
-		coachText.Text = text
-		coachSkip.Text = if tip then "Got it" else "Skip the guide"
-		coachSkip.Visible = tip ~= nil or step <= coachState.steps
-		player:SetAttribute("CoachStep", step or 0)
-		player:SetAttribute("CoachTip", tip or "")
-	end
-end
-
----------------------------------------------------------------------------
--- Views: the title screen, the hangar's camera, and the view from the pilot's seat
----------------------------------------------------------------------------
--- In a function of its own: the script is near Luau's limit of 200 locals in one scope.
-;(function()
-	local viewAction = context:WaitForChild("View")
-	local interior = workspace:FindFirstChild("HangarInterior")
-	local pad = interior and interior:FindFirstChild("Pad")
-	local hangarCamera = interior and interior:FindFirstChild("Camera")
-
-	views.refresh = function()
-		local menus = views.splash or views.hangar
-		gui.Enabled = not menus
-		fullGui.Enabled = not menus
-	end
-
-	-- Title screen: the plane on the apron at Gull Harbor, the camera drifting round it.
-	local splash = new("CanvasGroup", {
-		Name = "Splash",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		ZIndex = 30,
-	}, views.gui)
-	local function titleText(name, text, y, height, size, color, font)
-		local label = new("TextLabel", {
-			Name = name,
-			Text = text,
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, y),
-			Size = UDim2.fromOffset(760, height),
-			BackgroundTransparency = 1,
-			Font = font,
-			TextSize = size,
-			TextColor3 = color,
-			ZIndex = 31,
-		}, splash)
-		new("UIStroke", { Color = Color3.fromRGB(14, 26, 48), Thickness = 2.5, Transparency = 0.15 }, label)
-		return label
-	end
-	titleText("Title", "RESCUE FLIGHT", 34, 70, 66, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
-	titleText("Tagline", "Volunteer pilots. Animals who need a lift.", 104, 28, 20, THEME.Gold, Enum.Font.GothamBold)
-	local fly = new("TextButton", {
-		Name = "Fly",
-		Text = "FLY",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -44),
-		Size = UDim2.fromOffset(250, 68),
-		BackgroundColor3 = Color3.fromRGB(50, 140, 80),
-		Font = Enum.Font.GothamBold,
-		TextSize = 28,
-		TextColor3 = Color3.new(1, 1, 1),
-		ZIndex = 31,
-	}, splash)
-	new("UICorner", { CornerRadius = UDim.new(0, 14) }, fly)
-	styleButton(fly)
-	views.splash = true
-	local splashStart, splashEnd = os.clock(), nil
-	views.dismiss = function()
-		if not views.splash then
+	views.others = require(client:WaitForChild("Others")).new({
+		Config = Config,
+		world = world,
+		meshes = shared:FindFirstChild("PlaneMeshes"),
+		remote = poseRemote,
+		map = map,
+		mapPoint = mapPoint,
+	})
+	news.OnClientEvent:Connect(function(text, bonus)
+		if type(text) ~= "string" then
 			return
 		end
-		views.splash = false
-		splashEnd = os.clock()
-		playSound("Click", 0.45)
-		views.refresh()
-		local tween = TweenService:Create(splash, TweenInfo.new(0.5), { GroupTransparency = 1 })
-		tween.Completed:Connect(function()
-			splash.Visible = false
+		player:SetAttribute("TeamNews", text)
+		-- Said once the flight's own last words have had their time.
+		task.delay(if os.clock() < messageUntil then messageUntil - os.clock() + 0.5 else 0, function()
+			say(text, 9)
+			sounds.play("Chime", 0.5)
 		end)
-		tween:Play()
-	end
-	fly.Activated:Connect(views.dismiss)
-	actAction.Pressed:Connect(views.dismiss)
-	player:GetAttributeChangedSignal("DebugSplash"):Connect(views.dismiss)
-	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
-		GuiService.SelectedObject = fly
-	end
-	views.refresh()
-
-	-- Cockpit: a button swaps the chase camera for the pilot's seat while in the air.
-	-- The airframe is hidden from inside, and an instrument panel is drawn across the
-	-- foot of the screen, under the HUD's buttons.
-	local viewButton = button("ViewButton", "Cockpit", UDim2.new(0.5, 206, 0, 67), UDim2.fromOffset(96, 30), Color3.fromRGB(60, 96, 150))
-	viewButton.TextSize = 13
-	viewButton:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 8)
-	viewButton.Visible = false
-	viewAction:WaitForChild("TouchBinding").UIButton = viewButton
-	local function toggleView()
-		if views.splash or mission.phase == "board" or mission.done then
-			return
+		local ok, book, saved, fresh = pcall(function()
+			return folder.GetLogbook:InvokeServer()
+		end)
+		if ok and book then
+			adoptLogbook(book, saved, fresh)
 		end
-		views.inside = not views.inside
-		playSound("Click", 0.35)
-	end
-	viewAction.Pressed:Connect(toggleView)
-	-- Test hook: DebugView puts the pilot inside (true) or outside (false).
-	player:GetAttributeChangedSignal("DebugView"):Connect(function()
-		views.inside = player:GetAttribute("DebugView") == true
 	end)
-
-	local panel = new("CanvasGroup", {
-		Name = "Cockpit",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Visible = false,
-		ZIndex = 0,
-	}, fullGui)
-	-- Taller than the screen shows, so that only its rounded top is seen.
-	local dash = new("Frame", {
-		Name = "Dash",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.76),
-		Size = UDim2.fromScale(1.16, 0.5),
-		BackgroundColor3 = Color3.fromRGB(30, 32, 38),
-		BorderSizePixel = 0,
-	}, panel)
-	new("UICorner", { CornerRadius = UDim.new(0.3, 0) }, dash)
-	new("UIStroke", { Color = Color3.fromRGB(96, 102, 114), Thickness = 3 }, dash)
-	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 120, 130)) }, dash)
-	local dials = {}
-	local function dial(name, x)
-		local face = new("Frame", {
-			Name = name,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(x, 0.25),
-			Size = UDim2.fromScale(0.36, 0.36),
-			SizeConstraint = Enum.SizeConstraint.RelativeYY,
-			BackgroundColor3 = Color3.fromRGB(10, 12, 16),
-			BorderSizePixel = 0,
-		}, dash)
-		new("UICorner", { CornerRadius = UDim.new(1, 0) }, face)
-		new("UIStroke", { Color = Color3.fromRGB(150, 156, 168), Thickness = 2 }, face)
-		local holder = new("Frame", { Name = "Needle", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, face)
-		new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromScale(0.5, 0.08),
-			Size = UDim2.fromScale(0.045, 0.42),
-			BackgroundColor3 = Color3.fromRGB(240, 120, 60),
-			BorderSizePixel = 0,
-		}, holder)
-		new("TextLabel", {
-			Name = "Label",
-			Text = name:upper(),
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromScale(0.5, 0.56),
-			Size = UDim2.fromScale(0.9, 0.14),
-			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamBold,
-			TextScaled = true,
-			TextColor3 = Color3.fromRGB(150, 160, 176),
-		}, face)
-		local value = new("TextLabel", {
-			Name = "Value",
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromScale(0.5, 0.7),
-			Size = UDim2.fromScale(0.7, 0.2),
-			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamBold,
-			TextScaled = true,
-			TextColor3 = Color3.new(1, 1, 1),
-		}, face)
-		dials[name] = { needle = holder, value = value }
-	end
-	dial("Speed", 0.33)
-	dial("Heading", 0.5)
-	dial("Height", 0.67)
-
-	local hidden = false
-	views.apply = function(view, fieldOfView, dt, planeCFrame)
-		local now = os.clock()
-		local still = GuiService.ReducedMotionEnabled
-
-		-- The pilot's seat, in the air only: on the ground the outside view shows the animals.
-		local want = if views.inside and state.mode ~= "parked" and not shot then 1 else 0
-		views.weight += (want - views.weight) * math.min(1, 6 * dt)
-		local weight = views.weight
-		if math.abs(weight - want) < 0.01 then
-			weight = want
-		end
-		panel.Visible = weight > 0.02
-		panel.GroupTransparency = 1 - weight
-		if weight > 0.02 then
-			local seat = planeCFrame * CFrame.new(0, 1.8, -3) * CFrame.Angles(math.rad(-3), 0, 0)
-			if still then
-				seat = CFrame.new(seat.Position) * CFrame.Angles(0, state.yaw, 0)
-			end
-			view = view:Lerp(seat, weight)
-			fieldOfView += (78 - fieldOfView) * weight
-			local heading = (math.deg(-state.yaw) % 360 + 360) % 360
-			dials.Speed.needle.Rotation = -135 + 270 * math.clamp(state.speed / 160, 0, 1)
-			dials.Speed.value.Text = string.format("%d", state.speed)
-			dials.Heading.needle.Rotation = heading
-			dials.Heading.value.Text = string.format("%03d", math.round(heading) % 360)
-			dials.Height.needle.Rotation = -135 + 270 * math.clamp(state.pos.Y / Config.MaxAlt, 0, 1)
-			dials.Height.value.Text = string.format("%d", state.pos.Y)
-		end
-		local hide = weight > 0.5
-		if hide ~= hidden then
-			hidden = hide
-			for _, entry in planeParts do
-				-- All but the propeller's blur, which is seen ahead through the windscreen.
-				if not entry.disc then
-					entry.part.LocalTransparencyModifier = if hide then 1 else 0
-				end
-			end
-		end
-		viewButton.Visible = mission.phase ~= "board" and not mission.done and logbook.Flights > 0 -- not on the first flight
-		viewButton.Text = if views.inside then "Chase view" else "Cockpit"
-
-		-- Title screen, easing back to the chase view once Fly is pressed.
-		if views.splash or (splashEnd and now - splashEnd < 1.4) then
-			local angle = math.rad(38) + (if still then 0 else (now - splashStart) * 0.05)
-			local centre = state.pos + Vector3.new(0, 2, 0)
-			local from = centre + Vector3.new(-math.sin(angle) * 44, 8, -math.cos(angle) * 44)
-			local held = if views.splash then 1 else 1 - countEase((now - splashEnd) / 1.4)
-			view = view:Lerp(CFrame.lookAt(from, centre), held)
-			fieldOfView += (52 - fieldOfView) * held
-		end
-
-		-- The hangar: the plane on show turns slowly on its mark.
-		if views.hangar and pad and hangarCamera then
-			view = hangarCamera.CFrame
-			fieldOfView = 55
-			local turn = math.rad(205) + (if still then 0 else now * 0.22)
-			local base = CFrame.new(pad.Position + Vector3.new(0, pad.Size.Y / 2 + 2.9, 0)) * CFrame.Angles(0, turn, 0)
-			for _, entry in views.display or {} do
-				entry.part.CFrame = base * entry.offset
-			end
-		end
-		return view, fieldOfView
-	end
-end)()
-
----------------------------------------------------------------------------
--- Life around the airfields: the beacon, flags, gulls, and the rescue van
----------------------------------------------------------------------------
-;(function()
-	local beacons, flags, vans = {}, {}, {}
-	for _, strip in Config.Strips do
-		local airfield = greyBox:WaitForChild(strip.Name):FindFirstChild("Airfield")
-		if airfield then
-			for _, item in airfield:GetChildren() do
-				if item.Name == "BeaconLamp" and item:GetAttribute("Pivot") then
-					table.insert(beacons, item)
-				elseif item.Name == "Flag" and item:GetAttribute("Pivot") then
-					table.insert(flags, { part = item, band = item:FindFirstChild("FlagBand"), phase = strip.Yaw * 3 })
-				elseif item.Name == "Van" and item:GetAttribute("Home") and item:GetAttribute("Away") then
-					local home = item:GetAttribute("Home")
-					local parts, offsets = {}, {}
-					for _, piece in item:GetChildren() do
-						if piece:IsA("BasePart") then
-							table.insert(parts, piece)
-							table.insert(offsets, home:ToObjectSpace(piece.CFrame))
-						end
-					end
-					table.insert(vans, { strip = strip, home = home, away = item:GetAttribute("Away"), parts = parts, offsets = offsets, at = 1, shown = 1 })
-				end
-			end
-		end
-	end
-
-	-- A few gulls wheeling over the water off the end of the home strip.
-	local gulls = {}
-	local home = Config.Strips[1]
-	local gullColor = Color3.fromRGB(245, 245, 240)
-	for index = 1, 5 do
-		local gull = { radius = 60 + index * 14, height = 48 + index * 5, speed = 0.22 + index * 0.03, phase = index * 1.3, parts = {} }
-		for piece, size in { Vector3.new(0.9, 0.7, 2.6), Vector3.new(3.2, 0.15, 1.1), Vector3.new(3.2, 0.15, 1.1) } do
-			gull.parts[piece] = new("Part", {
-				Name = "Gull",
-				Size = size,
-				Color = if piece == 1 then gullColor else Color3.fromRGB(200, 204, 210),
-				Material = Enum.Material.SmoothPlastic,
-				Anchored = true,
-				CanCollide = false,
-				CanQuery = false,
-				CanTouch = false,
-				CastShadow = false,
-			}, world)
-		end
-		table.insert(gulls, gull)
-	end
-	local gullCentre = home.Center - FlightModel.right(home.Yaw) * 230 + FlightModel.forward(home.Yaw) * 120
-
-	local moved, targets = {}, {}
-	local inner = views.apply
-	views.apply = function(view, fieldOfView, dt, planeCFrame)
-		local now = os.clock()
-		local still = GuiService.ReducedMotionEnabled
-		table.clear(moved)
-		table.clear(targets)
-		if not still then
-			for _, lamp in beacons do
-				table.insert(moved, lamp)
-				table.insert(targets, lamp:GetAttribute("Pivot") * CFrame.Angles(0, now * 2.2, 0))
-			end
-			-- A flag streams downwind from its pole, hangs in a calm, and ripples.
-			local wind = weather.wind
-			local strength = math.clamp(wind.Magnitude / 16, 0, 1)
-			local along = if wind.Magnitude > 0.5 then wind.Unit else Vector3.xAxis
-			for _, flag in flags do
-				local pivot = flag.part:GetAttribute("Pivot")
-				local ripple = math.sin(now * 5 + flag.phase) * 0.18 * (0.3 + strength)
-				local level = CFrame.lookAt(pivot, pivot + along) * CFrame.Angles(0, math.rad(90) + ripple, 0)
-				local at = level * CFrame.Angles(0, 0, -math.rad(72 * (1 - strength))) * CFrame.new(flag.part.Size.X / 2, 0, 0)
-				table.insert(moved, flag.part)
-				table.insert(targets, at)
-				if flag.band then
-					table.insert(moved, flag.band)
-					table.insert(targets, at)
-				end
-			end
-			for _, gull in gulls do
-				local angle = now * gull.speed + gull.phase
-				local centre = gullCentre + Vector3.new(math.cos(angle) * gull.radius, gull.height + math.sin(now * 0.4 + gull.phase) * 4, math.sin(angle) * gull.radius)
-				local heading = Vector3.new(-math.sin(angle), 0, math.cos(angle))
-				local body = CFrame.lookAt(centre, centre + heading) * CFrame.Angles(0, 0, -0.35)
-				local flap = math.sin(now * 6 + gull.phase) * 0.55
-				table.insert(moved, gull.parts[1])
-				table.insert(targets, body)
-				for side = -1, 1, 2 do
-					table.insert(moved, gull.parts[if side < 0 then 2 else 3])
-					table.insert(targets, body * CFrame.new(side * 0.4, 0.2, 0) * CFrame.Angles(0, 0, side * flap) * CFrame.new(side * 1.6, 0, 0))
-				end
-			end
-		end
-		-- The rescue van waits up the apron while animals are on their way to its strip,
-		-- and drives down to the shelter as the plane comes in with them.
-		local request = mission.request
-		for _, van in vans do
-			local coming = request ~= nil and mission.phase == "deliver" and request.Dropoff == van.strip.Name and state.mode == "flying"
-			local far = FlightModel.flatDistance(state.pos, van.strip.Center)
-			if coming and far > 1500 then
-				van.at = 0 -- too far off to be seen moving
-			elseif not coming or far < 900 then
-				van.at = math.min(1, van.at + dt / 5)
-			end
-			local eased = if still then math.round(van.at) else van.at * van.at * (3 - 2 * van.at)
-			if eased ~= van.shown then
-				van.shown = eased
-				local where = van.away:Lerp(van.home, eased)
-				for index, piece in van.parts do
-					table.insert(moved, piece)
-					table.insert(targets, where * van.offsets[index])
-				end
-			end
-		end
-		if #moved > 0 then
-			workspace:BulkMoveTo(moved, targets, Enum.BulkMoveMode.FireCFrameChanged)
-		end
-		return inner(view, fieldOfView, dt, planeCFrame)
-	end
-end)()
+end)
 
 RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	dt = math.min(dt, 0.1)
+	views.sync()
 	local input = readInput()
 	updateFuelChoice()
 	FlightModel.step(state, input, dt, flightCfg)
@@ -3407,7 +2765,7 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 	local wheelsDown = state.mode == "landing" and state.pos.Y <= Config.GroundY + 0.05
 	if wheelsDown and not soundFlags.wheelsDown then
 		local smooth = state.land and state.land.smooth
-		playSound("Touchdown", if smooth then 0.3 else 0.6, if smooth then 1.1 else 0.9)
+		sounds.play("Touchdown", if smooth then 0.3 else 0.6, if smooth then 1.1 else 0.9)
 	end
 	soundFlags.wheelsDown = wheelsDown
 
@@ -3439,35 +2797,39 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 			entry.part.CFrame = planeCFrame * entry.offset
 		end
 	end
-	updateStreaks(dt)
-	updateWeatherLook(dt)
+	sky.update(dt, state, weather)
 	updateAnimals(dt)
 	updateStaff(dt)
-	updateSound(dt)
-	updateCoach()
+	sounds.update(dt, state)
+	coach.update()
+	ambient.update(dt, state, mission, weather)
+	if views.others then
+		views.others.update(dt, planeCFrame, plane.Key)
+		player:SetAttribute("OtherPilots", views.others.count())
+	end
 
 	camYaw += FlightModel.angleDiff(state.yaw, camYaw) * math.min(1, 4 * dt)
 	local back = FlightModel.forward(camYaw)
-	local camPos = state.pos - back * 48 + Vector3.new(0, 16, 0)
+	local camPos = state.pos - back * 62 + Vector3.new(0, 20, 0)
 	if state.inStorm then
 		camPos += Vector3.new(shakeRandom:NextNumber(-1, 1), shakeRandom:NextNumber(-1, 1), shakeRandom:NextNumber(-1, 1)) * 0.6
 	end
-	local view = CFrame.lookAt(camPos, state.pos + back * 25)
+	local view = CFrame.lookAt(camPos, state.pos + back * 30)
 	local fieldOfView = if state.boosting then 80 else 70
 	if shot then
 		-- Eases out of the chase view, drifts slowly round the animals, and eases back
 		-- once the board is open again.
 		local now = os.clock()
-		local weight = countEase((now - shot.start) / 1.8)
+		local weight = Ui.countEase((now - shot.start) / 1.8)
 		if shot.endAt then
-			weight *= 1 - countEase((now - shot.endAt) / 0.9)
+			weight *= 1 - Ui.countEase((now - shot.endAt) / 0.9)
 		end
 		if shot.endAt and now - shot.endAt > 0.9 then
 			shot = nil
 		else
 			local mid, offset = shot.mid, shot.offset
 			if shot.moveAt then
-				local along = countEase((now - shot.moveAt) / 3.4)
+				local along = Ui.countEase((now - shot.moveAt) / 3.4)
 				mid = mid:Lerp(shot.mid2, along)
 				offset = offset:Lerp(shot.offset2, along)
 			end
