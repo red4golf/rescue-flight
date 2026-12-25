@@ -124,6 +124,7 @@ local Config = {
 	-- of the strip's heading, Back is studs back along the runway from its middle.
 	ShelterRow = { Right = 64, Back = 1, Spacing = 11 },
 	AnimalModelScale = 1.6, -- larger than life, to read from the cockpit camera
+	StaffScale = 1.7, -- the shelter worker is drawn larger than life too, to stand beside them
 	AnimalSmallScreenScale = 1.4, -- and this much larger again on a phone-sized screen
 	-- Space is in medium dog crates; Weight is in pounds with the crate.
 	Animals = {

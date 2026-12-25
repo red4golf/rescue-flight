@@ -16,6 +16,7 @@ local FlightModel = require(shared:WaitForChild("FlightModel"))
 local Requests = require(shared:WaitForChild("Requests"))
 local Logbook = require(shared:WaitForChild("Logbook"))
 local PlaneModels = require(shared:WaitForChild("PlaneModels"))
+local ShelterStaff = require(shared:WaitForChild("ShelterStaff"))
 
 local context = ReplicatedStorage:WaitForChild("Inputs"):WaitForChild("FlightContext")
 local steerAction = context:WaitForChild("Steer")
@@ -1095,6 +1096,8 @@ end)
 local animalModels = ReplicatedStorage.RescueFlight:FindFirstChild("AnimalModels")
 local animalEntries = {}
 local animalMoves = {}
+local animalStrip = nil -- the Name of the strip the animals are shown at
+local staff = {} -- the shelter worker at each strip, by the strip's Name
 local loadingUntil = 0
 local TINY = 0.15 -- size of an animal as it goes into, or comes out of, the plane
 
@@ -1104,12 +1107,30 @@ local function animalScale()
 	return Config.AnimalModelScale * (1 + (Config.AnimalSmallScreenScale - 1) * small)
 end
 
--- `position` is the centre of the crate-sized space the animal stands in.
-local function poseAnimal(entry, position, facing, scale)
+-- The turn about the vertical that takes one level direction to another: positive is
+-- to the left.
+local function signedTurn(from, to)
+	return math.atan2(from:Cross(to).Y, from:Dot(to))
+end
+
+-- `position` is the centre of the crate-sized space the animal stands in. A model can
+-- also be tipped nose-up (pitch), tipped to its side (roll), and made taller and
+-- thinner or shorter and fatter (stretch: 1 is its own shape).
+local function poseAnimal(entry, position, facing, scale, pitch, roll, stretch)
 	if entry.isModel then
-		entry.instance:ScaleTo(animalScale() * scale)
-		local feet = position - Vector3.new(0, 3, 0)
-		entry.instance:PivotTo(CFrame.lookAt(feet, feet + facing))
+		local size = animalScale() * scale
+		if entry.sized ~= size then
+			entry.sized = size
+			entry.instance:ScaleTo(size)
+		end
+		stretch = stretch or 1
+		local body = entry.body
+		local full = entry.unitSize * size
+		local wide = 1 / math.sqrt(stretch)
+		body.Size = full * Vector3.new(wide, stretch, wide)
+		-- The body grows from its middle, so it is lifted to keep its feet on the ground.
+		local feet = position - Vector3.new(0, 3, 0) + Vector3.new(0, (stretch - 1) * full.Y / 2, 0)
+		entry.instance:PivotTo(CFrame.lookAt(feet, feet + facing) * CFrame.Angles(pitch or 0, 0, roll or 0))
 	else
 		entry.instance.Size = Vector3.one * 6 * scale
 		entry.instance.CFrame = CFrame.lookAt(position, position + facing)
@@ -1143,6 +1164,7 @@ local function clearAnimals()
 	end
 	table.clear(animalEntries)
 	table.clear(animalMoves)
+	animalStrip = nil
 	crateFolder:ClearAllChildren()
 end
 
@@ -1152,6 +1174,26 @@ local function shelterSpot(strip, index, count)
 	local row = Config.ShelterRow
 	local back = row.Back + (index - (count + 1) / 2) * row.Spacing
 	return strip.Center + FlightModel.right(strip.Yaw) * row.Right - FlightModel.forward(strip.Yaw) * back + Vector3.new(0, 5.6, 0)
+end
+
+-- The shelter worker stands at the near end of that row, close enough to reach the
+-- first animal.
+local function staffHome(strip, count)
+	local bigger = animalScale() / Config.AnimalModelScale -- animals are drawn larger on a small screen
+	return shelterSpot(strip, 1 - 0.8 * bigger, count) - Vector3.new(0, 3, 0)
+end
+for _, strip in Config.Strips do
+	local home = staffHome(strip, 0)
+	local worker = {
+		figure = ShelterStaff.build(world, strip.Name, Config.StaffScale * animalScale() / Config.AnimalModelScale),
+		strip = strip,
+		pos = home,
+		target = home,
+		facing = -FlightModel.right(strip.Yaw),
+		pose = {},
+	}
+	staff[strip.Name] = worker
+	ShelterStaff.pose(worker.figure, CFrame.lookAt(home, home + worker.facing), worker.pose)
 end
 
 -- Hops an animal from one place to another, changing size on the way.
@@ -1173,7 +1215,96 @@ local function hopAnimal(entry, from, to, delay, duration, hops, scaleFrom, scal
 	poseAnimal(entry, from, entry.facing, scaleFrom)
 end
 
-local function updateAnimals()
+-- How an animal carries itself standing still. Each is one solid shape, so the life is
+-- in how the whole body moves: a happy dog wags and hops, a cat sways and stretches, a
+-- rabbit twitches and sits up, and a frightened animal crouches and shivers. Unless it
+-- is frightened it turns to watch the shelter worker or the plane.
+local function standAnimal(entry, now, dt)
+	local kind = entry.animal.Kind
+	local calm = mission.calm[entry.animal.Name] or 1
+	local t = now + entry.index * 1.7
+	local cat = kind:find("cat") ~= nil or kind == "kitten"
+	local rabbit = kind == "rabbit"
+	local scared = calm < 0.5
+
+	local wanted = 0
+	if not scared then
+		local worker = animalStrip and staff[animalStrip]
+		local nearWorker = worker and (worker.pos - entry.spot).Magnitude < 45
+		local nearPlane = (state.pos - entry.spot).Magnitude < 260
+		local point = nil
+		if nearWorker and (not nearPlane or t % 8 < 4) then
+			point = worker.pos
+		elseif nearPlane then
+			point = state.pos
+		end
+		local toward = point and (point - entry.spot) * Vector3.new(1, 0, 1)
+		if toward and toward.Magnitude > 1 then
+			wanted = math.clamp(signedTurn(entry.facing, toward.Unit), -0.9, 0.9)
+		end
+	end
+	entry.turn = (entry.turn or 0) + (wanted - (entry.turn or 0)) * math.min(1, 3 * dt)
+
+	local yaw, pitch, roll, lift, slide = entry.turn, 0, 0, 0, 0
+	local stretch = 1 + 0.02 * math.sin(t * 2.2) -- breathing
+	if scared then
+		stretch = 0.9
+		pitch = -0.08
+		yaw += math.sin(t * 38) * 0.03
+		slide = math.sin(t * 38) * 0.15
+	elseif calm >= 1 and entry.mood ~= "scared" then
+		if rabbit then
+			local twitch = t % 3.2
+			if twitch < 0.9 then
+				local hop = math.abs(math.sin(twitch / 0.9 * math.pi * 3))
+				lift = hop * 0.5
+				stretch = 0.94 + 0.1 * hop
+			end
+			local sitUp = (t + 1.3) % 7
+			if sitUp < 1.4 then
+				stretch += 0.1 * math.sin(sitUp / 1.4 * math.pi)
+			end
+		elseif cat then
+			roll = 0.07 * math.sin(t * 1.3)
+			local bow = t % 6.5
+			if bow < 1.6 then
+				local down = math.sin(bow / 1.6 * math.pi)
+				stretch -= 0.1 * down
+				pitch = -0.14 * down
+			end
+		else
+			yaw += 0.1 * math.sin(t * 15) -- the whole dog wags
+			roll = 0.16 * math.clamp(math.sin(t * 0.8) * 2.5, -1, 1) -- head on one side, then the other
+			local bounce = t % 4.2
+			if bounce < 1.1 then
+				local hop = math.abs(math.sin(bounce / 1.1 * math.pi * 2))
+				lift = hop * 1.6
+				stretch = 0.9 + 0.2 * hop
+				pitch = 0.12 * math.cos(bounce / 1.1 * math.pi * 2)
+			end
+		end
+	else
+		roll = 0.08 * math.sin(t * 0.7)
+		if calm >= 1 and not cat and not rabbit then
+			yaw += 0.05 * math.sin(t * 9)
+		end
+	end
+	-- Reaching the shelter, one that is not frightened jumps and spins once.
+	if entry.spinStart then
+		local a = (now - entry.spinStart) / 0.8
+		if a >= 1 or scared then
+			entry.spinStart = nil
+		else
+			yaw += 2 * math.pi * (1 - (1 - a) ^ 3)
+			lift += math.sin(math.pi * a) * 2.5
+		end
+	end
+	local side = entry.facing:Cross(Vector3.yAxis)
+	local facing = CFrame.Angles(0, yaw, 0) * entry.facing
+	poseAnimal(entry, entry.spot + Vector3.new(0, lift, 0) + side * slide, facing, 1, pitch, roll, stretch)
+end
+
+local function updateAnimals(dt)
 	local now = os.clock()
 	for index = #animalMoves, 1, -1 do
 		local move = animalMoves[index]
@@ -1194,23 +1325,108 @@ local function updateAnimals()
 				s = math.clamp(a / 0.35, 0, 1)
 			end
 			local scale = move.scaleFrom + (move.scaleTo - move.scaleFrom) * s
-			local bounce = math.abs(math.sin(math.pi * move.hops * a)) * 4 * scale
-			poseAnimal(move.entry, move.from:Lerp(move.to, a) + Vector3.new(0, bounce, 0), move.facing, scale)
+			-- Each hop: squashed on the ground, stretched in the air, nose up on the way
+			-- up and down on the way down.
+			local phase = (move.hops * a) % 1
+			local up = math.sin(math.pi * phase)
+			local at = move.from:Lerp(move.to, a) + Vector3.new(0, up * 4 * scale, 0)
+			poseAnimal(move.entry, at, move.facing, scale, 0.22 * math.cos(math.pi * phase), 0, 0.86 + 0.26 * up)
 		end
 	end
-	-- Standing still, a happy animal bounces on the spot and a frightened one shivers.
 	for _, entry in animalEntries do
 		if entry.isModel and not entry.moving then
-			local calm = mission.calm[entry.animal.Name] or 1
-			local offset = Vector3.zero
-			if calm >= 1 and entry.mood == "playful" then
-				offset = Vector3.new(0, math.abs(math.sin(now * 5 + entry.index)) * 1.5, 0)
-			elseif calm < 0.5 then
-				offset = entry.facing:Cross(Vector3.yAxis) * math.sin(now * 38 + entry.index) * 0.2
-			end
-			local feet = entry.spot + offset - Vector3.new(0, 3, 0)
-			entry.instance:PivotTo(CFrame.lookAt(feet, feet + entry.facing))
+			standAnimal(entry, now, dt)
 		end
+	end
+end
+
+-- Moves the shelter workers. Each walks to the end of the row of animals, waves at a
+-- plane coming in and at animals leaving, cheers the ones arriving, and bends down to
+-- pet the nearest one while they wait.
+local POSE_KEYS = { "Lean", "Rise", "ArmL", "ArmR", "ArmLOut", "ArmROut", "LegL", "LegR", "HeadTurn", "HeadTilt" }
+local function updateStaff(dt)
+	local now = os.clock()
+	for name, worker in staff do
+		if (state.pos - worker.pos).Magnitude > 1500 then
+			continue -- too far away to see
+		end
+		local t = now + worker.strip.Yaw * 7
+		local want = {}
+		local look = nil
+		local travel = worker.target - worker.pos
+		if travel.Magnitude > 0.2 then
+			worker.pos += travel.Unit * math.min(travel.Magnitude, 10 * dt)
+			look = worker.pos + travel
+			local swing = math.sin(now * 9) * 0.7
+			want.LegL, want.LegR, want.ArmL, want.ArmR = swing, -swing, -swing * 0.7, swing * 0.7
+			want.Rise = math.abs(math.cos(now * 9)) * 0.08
+		else
+			local moving, toShelter, centre = 0, false, Vector3.zero
+			local nearest, nearestDistance = nil, math.huge
+			if animalStrip == name then
+				for _, entry in animalEntries do
+					if entry.moving or entry.goal then
+						moving += 1
+						centre += entry.instance:GetPivot().Position
+						toShelter = toShelter or entry.goal ~= nil or entry.toShelter == true
+					else
+						local distance = (entry.spot - worker.pos).Magnitude
+						if distance < nearestDistance then
+							nearest, nearestDistance = entry, distance
+						end
+					end
+				end
+			end
+			local planeDistance = FlightModel.flatDistance(state.pos, worker.pos)
+			local wave = false
+			if moving > 0 then
+				look = centre / moving
+				if toShelter then
+					-- Arms up, bouncing on the spot, as they come over.
+					local beat = math.abs(math.sin(now * 7))
+					want.ArmL, want.ArmR = 2.7, 2.7
+					want.ArmLOut, want.ArmROut = 0.3 + 0.25 * beat, 0.3 + 0.25 * beat
+					want.Rise = beat * 0.5
+				else
+					wave = true
+				end
+			elseif nearest and nearestDistance < 10 * animalScale() / Config.AnimalModelScale and t % 9 < 5.5 then
+				look = nearest.spot
+				want.Lean = 0.75
+				want.ArmR = 0.75 + 0.3 * math.sin(now * 6)
+				want.HeadTilt = 0.12
+			elseif planeDistance < 650 and state.mode ~= "parked" then
+				look = state.pos
+				wave = true
+			else
+				if planeDistance < 300 then
+					look = state.pos
+				end
+				want.HeadTurn = 0.4 * math.sin(t * 0.5)
+				want.ArmLOut = 0.06 + 0.02 * math.sin(t * 2)
+				want.ArmROut = want.ArmLOut
+			end
+			if wave then
+				want.ArmR = 2.75
+				want.ArmROut = 0.35 + 0.35 * math.sin(now * 8)
+				want.HeadTilt = 0.08
+			end
+		end
+		-- Poses run into one another rather than snapping.
+		local blend = math.min(1, 12 * dt)
+		for _, key in POSE_KEYS do
+			local current = worker.pose[key] or 0
+			worker.pose[key] = current + ((want[key] or 0) - current) * blend
+		end
+		local wanted = -FlightModel.right(worker.strip.Yaw)
+		if look then
+			local toward = (look - worker.pos) * Vector3.new(1, 0, 1)
+			if toward.Magnitude > 0.5 then
+				wanted = toward.Unit
+			end
+		end
+		worker.facing = CFrame.Angles(0, signedTurn(worker.facing, wanted) * math.min(1, 6 * dt), 0) * worker.facing
+		ShelterStaff.pose(worker.figure, CFrame.lookAt(worker.pos, worker.pos + worker.facing), worker.pose)
 	end
 end
 
@@ -1237,7 +1453,12 @@ local function steppedOut(entry)
 		entry.spot = entry.goal
 		entry.facing = entry.goalFacing
 		entry.goal = nil
-		hopAnimal(entry, from, entry.spot, 0, math.clamp(distance / 32, 0.8, 3.2), math.max(2, math.round(distance / 10)), 1, 1, labelAnimal)
+		entry.toShelter = true
+		hopAnimal(entry, from, entry.spot, 0, math.clamp(distance / 32, 0.8, 3.2), math.max(2, math.round(distance / 10)), 1, 1, function(arrived)
+			arrived.toShelter = false
+			arrived.spinStart = os.clock()
+			labelAnimal(arrived)
+		end)
 	end)
 end
 
@@ -1255,6 +1476,10 @@ local function placeCrates(stripName, besidePlane, from, animals, arriving)
 	local strip = stripName and stripsByName[stripName]
 	if not strip or not animals then
 		return
+	end
+	animalStrip = stripName
+	if not besidePlane then
+		staff[stripName].target = staffHome(strip, #animals)
 	end
 	-- A parked plane always ends up facing its next destination, and the animals stand on
 	-- its right, where the camera sees them clear of the minimap. So they wait on the side
@@ -1303,6 +1528,8 @@ local function placeCrates(stripName, besidePlane, from, animals, arriving)
 			spot = spot,
 			facing = if besidePlane then -side else -FlightModel.right(strip.Yaw),
 			mood = mission.request.Moods[animal.Name],
+			body = template and instance.PrimaryPart,
+			unitSize = template and instance.PrimaryPart.Size / instance:GetScale(),
 		}
 		table.insert(animalEntries, entry)
 		-- A frightened animal moves slowly and hangs back; the rest keep a steady pace.
@@ -1814,6 +2041,7 @@ local function arrive(stripName, touchdown)
 		placeCrates(stripName, true, "plane", mission.delivered, delivered)
 		local strip = stripsByName[stripName]
 		local shelterCentre = Vector3.zero
+		staff[stripName].target = staffHome(strip, #animalEntries)
 		for _, entry in animalEntries do
 			local goal = shelterSpot(strip, entry.index, #animalEntries)
 			shelterCentre += goal / #animalEntries
@@ -2272,7 +2500,8 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 		end
 	end
 	updateStreaks(dt)
-	updateAnimals()
+	updateAnimals(dt)
+	updateStaff(dt)
 	updateSound(dt)
 
 	camYaw += FlightModel.angleDiff(state.yaw, camYaw) * math.min(1, 4 * dt)
