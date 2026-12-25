@@ -2444,6 +2444,96 @@ local function updateStreaks(dt)
 	end
 end
 
+-- The storm's look: the day darkens and loses its colour, the air thickens, rain
+-- streams past the plane, and now and then the cloud lights up. It all fades in and
+-- out with the storm, over the clear-day look set by studio/build_lighting.luau.
+local Lighting = game:GetService("Lighting")
+local stormGrade = new("ColorCorrectionEffect", { Name = "StormGrade" }, Lighting)
+local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+local clearDensity = if atmosphere then atmosphere.Density else 0
+local clearHaze = if atmosphere then atmosphere.Haze else 0
+local stormLook = 0 -- 0 in clear air, 1 deep in the storm
+local flash, nextFlash = 0, 0
+local rainRandom = Random.new()
+local rain = {}
+for index = 1, 56 do
+	rain[index] = {
+		part = new("Part", {
+			Name = "Rain",
+			Size = Vector3.new(0.16, 0.16, 6),
+			Color = Color3.fromRGB(205, 218, 238),
+			Material = Enum.Material.SmoothPlastic,
+			Transparency = 1,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+		}, world),
+	}
+end
+
+local function updateWeatherLook(dt)
+	local target = if state.inStorm then 1 else 0
+	if target == 0 and stormLook == 0 then
+		return
+	end
+	stormLook += (target - stormLook) * math.min(1, 1.6 * dt)
+	if target == 0 and stormLook < 0.01 then
+		stormLook = 0
+	end
+
+	-- One soft flash every so often, never a flicker, and none at all for players
+	-- who have asked for reduced motion.
+	local now = os.clock()
+	if state.inStorm and not GuiService.ReducedMotionEnabled then
+		if now >= nextFlash then
+			if nextFlash > 0 then
+				flash = 1
+			end
+			nextFlash = now + rainRandom:NextNumber(6, 12)
+		end
+	else
+		nextFlash = 0
+	end
+	flash = math.max(0, flash - 3.5 * dt)
+
+	stormGrade.Brightness = (-0.1 + 0.2 * flash) * stormLook
+	stormGrade.Contrast = 0.06 * stormLook
+	stormGrade.Saturation = -0.38 * stormLook
+	stormGrade.TintColor = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(194, 206, 228), stormLook)
+	if atmosphere then
+		atmosphere.Density = clearDensity + 0.2 * stormLook
+		atmosphere.Haze = clearHaze + 1.2 * stormLook
+	end
+
+	-- Rain falls with the wind; seen from a moving plane it streaks back past the wings.
+	local fall = Vector3.new(0, -150, 0) + weather.wind
+	local past = fall - state.vel
+	local pastDir = if past.Magnitude > 1 then past.Unit else -Vector3.yAxis
+	local side = pastDir:Cross(Vector3.yAxis)
+	side = if side.Magnitude > 0.01 then side.Unit else Vector3.xAxis
+	local up = side:Cross(pastDir)
+	local length = 5 + past.Magnitude * 0.035
+	for _, drop in rain do
+		if stormLook == 0 then
+			drop.part.Transparency = 1
+			drop.pos = nil
+			continue
+		end
+		local rel = if drop.pos then drop.pos + fall * dt - state.pos else nil
+		if not rel or rel:Dot(pastDir) > 70 or rel.Magnitude > 190 then
+			rel = -pastDir * rainRandom:NextNumber(if rel then 110 else -60, 170)
+				+ side * rainRandom:NextNumber(-75, 75)
+				+ up * rainRandom:NextNumber(-45, 55)
+		end
+		drop.pos = state.pos + rel
+		drop.part.Size = Vector3.new(0.16, 0.16, length)
+		drop.part.CFrame = CFrame.lookAt(drop.pos, drop.pos + pastDir)
+		drop.part.Transparency = 1 - 0.5 * stormLook
+	end
+end
+
 local function updateSound(dt)
 	local blend = math.min(1, 3 * dt)
 	if engineSound then
@@ -2500,6 +2590,7 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 		end
 	end
 	updateStreaks(dt)
+	updateWeatherLook(dt)
 	updateAnimals(dt)
 	updateStaff(dt)
 	updateSound(dt)
