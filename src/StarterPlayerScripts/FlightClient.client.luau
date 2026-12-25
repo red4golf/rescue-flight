@@ -2029,8 +2029,14 @@ local function openBoard()
 	local seed = player:GetAttribute("DebugSeed") or seedRandom:NextInteger(1, 1000000)
 	local rng = Random.new(seed)
 	weather = FlightModel.rollWeather(Config, rng)
-	state.weather = weather
 	requests = Requests.roll(Config, rng, state.strip, weather, plane)
+	-- A pilot with nothing in the logbook gets one easy request in calm weather. A
+	-- forced seed (tests) keeps the usual board.
+	if logbookLoaded and logbook.Flights == 0 and not player:GetAttribute("DebugSeed") then
+		weather = FlightModel.calmWeather()
+		requests = { Requests.firstFlight(Config, state.strip, plane) }
+	end
+	state.weather = weather
 	mission = idleMission()
 	player:SetAttribute("WeatherSeed", seed)
 	drawStorm()
@@ -2143,8 +2149,9 @@ do
 	local function fuelAllowed()
 		return Requests.maxFuel(Config, mission.aboard, plane)
 	end
+	-- Not on a pilot's very first flight: one thing fewer to take in.
 	local function fuelOffered()
-		return state.mode == "parked" and mission.request ~= nil and not mission.done
+		return state.mode == "parked" and mission.request ~= nil and not mission.done and logbook.Flights > 0
 	end
 	local function cycleFuel()
 		if not fuelOffered() then
@@ -2207,11 +2214,13 @@ player:GetAttributeChangedSignal("DebugAct"):Connect(doAction)
 -- requests are dealt again, since what dispatch offers depends on the plane.
 applyPlane = function()
 	local to = Requests.planeNamed(Config, logbook.Plane)
-	if not to or to == plane then
-		return
+	local changed = to ~= nil and to ~= plane
+	if changed then
+		buildPlane(to)
 	end
-	buildPlane(to)
-	if mission and mission.phase == "board" then
+	-- A new pilot's board may have been dealt before the logbook arrived to say so.
+	local firstBoard = logbookLoaded and logbook.Flights == 0 and #requests ~= 1 and not player:GetAttribute("DebugSeed")
+	if (changed or firstBoard) and mission and mission.phase == "board" then
 		openBoard()
 	end
 end
@@ -2822,60 +2831,136 @@ local coachSkip = new("TextButton", {
 	LayoutOrder = 3,
 	ZIndex = 7,
 }, coach)
-local coachOff = false -- skipped, or finished
-local coachLatched = false -- the guided flight is under way, so stay with it to the end
-local coachShown = nil
-local COACH_STEPS = 6
+-- off: skipped, or finished. latched: the guided flight is under way, so stay with it
+-- to the end. shown: the words on the card now. tips: the one-line tips already given.
+local coachState = { off = false, latched = false, shown = nil, steps = 6, tips = {}, tip = nil, tipUntil = 0 }
 coachSkip.Activated:Connect(function()
-	coachOff = true
+	if coachState.tip then
+		coachState.tipUntil = 0 -- "Got it"
+	else
+		coachState.off = true
+	end
 end)
+-- A gold outline that pulses round whatever the guide is talking about.
+local coachGlow = new("Frame", {
+	Name = "CoachGlow",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(1, 10, 1, 10),
+	BackgroundTransparency = 1,
+	Active = false,
+	Visible = false,
+	ZIndex = 30,
+})
+new("UICorner", { CornerRadius = UDim.new(0, 16) }, coachGlow)
+new("UIStroke", { Color = THEME.Gold, Thickness = 3 }, coachGlow)
 
 -- Which step the pilot is on, and what to say about it.
 local function coachStep()
-	if coachOff or not logbookLoaded or (logbook.Flights > 0 and not coachLatched) then
+	if coachState.off or not logbookLoaded or (logbook.Flights > 0 and not coachState.latched) then
 		return nil
 	end
 	local request = mission.request
 	if mission.phase == "board" then
 		if logbook.Flights > 0 then
-			coachOff = true
+			coachState.off = true
 			return nil
 		end
-		return 1, "Welcome, pilot. Dispatch has animals that need a flight. Read the cards and choose one to accept."
+		if #requests == 1 then
+			return 1, "Welcome, pilot. Dispatch has an easy first job for you. Choose the card to accept it.", "card"
+		end
+		return 1, "Welcome, pilot. Dispatch has animals that need a flight. Read the cards and choose one to accept.", "card"
 	elseif not request then
 		return nil
 	end
-	coachLatched = true
+	coachState.latched = true
 	if mission.done then
-		return COACH_STEPS + 1, "Well done. That flight is in your logbook. Coins buy bigger planes in the Hangar."
+		return coachState.steps + 1, "Well done. That flight is in your logbook. Coins buy bigger planes in the Hangar."
 	end
 	local input = UserInputService.PreferredInput
 	local outbound = mission.phase == "outbound"
 	local goal = stripsByName[if outbound then request.Pickup else request.Dropoff]
 	if state.mode == "parked" then
 		if outbound and state.strip == request.Pickup then
-			return 5, "Press Load animals. They will hop aboard."
+			return 5, "Press Load animals. They will hop aboard.", "act"
 		end
 		local steer = if input == Enum.PreferredInput.Touch
 			then "drag anywhere on the screen"
 			elseif input == Enum.PreferredInput.Gamepad then "use the left stick"
 			else "use W A S D or the arrow keys"
-		return if outbound then 2 else 6, string.format("Press Take off for %s. To steer, %s.", goal.Town, steer)
+		return if outbound then 2 else 6, string.format("Press Take off for %s. To steer, %s.", goal.Town, steer), "act"
 	elseif FlightModel.flatDistance(goal.Center, state.pos) < 1300 then
-		return if outbound then 4 else 6, string.format("To land, come down low, fly through the gates toward the runway, and press Land at %s. Lined up means a smooth landing.", goal.Town)
+		return if outbound then 4 else 6, string.format("To land, come down low, fly through the gates toward the runway, and press Land at %s. Lined up means a smooth landing.", goal.Town), "act"
 	elseif outbound then
 		return 3, string.format("Follow the gold marker to %s. The fuel bar is your range, and storms drain it faster.", goal.Town)
 	end
 	return 6, string.format("Fly gently to %s: animals settle in smooth air. If one is scared, press Treat.", goal.Town)
 end
 
+-- After the guided flight, a few one-line tips, each given once, the first time it is
+-- of use, to pilots with only a handful of flights.
+local function coachTip()
+	local now = os.clock()
+	if coachState.tip and now < coachState.tipUntil then
+		return coachState.tip
+	end
+	coachState.tip = nil
+	if not logbookLoaded or logbook.Flights > 3 or not mission.request or mission.done then
+		return nil
+	end
+	local input = UserInputService.PreferredInput
+	local function how(touch, pad, keys)
+		return if input == Enum.PreferredInput.Touch then touch elseif input == Enum.PreferredInput.Gamepad then pad else keys
+	end
+	local seen = coachState.tips
+	local id, text
+	if not seen.treat and state.mode == "flying" and mission.treats > 0 then
+		for _, animal in mission.aboard do
+			if mission.calm[animal.Name] < 0.5 then
+				id, text = "treat", string.format("%s is scared. %s to give a treat.", animal.Name, how("Tap Treat", "Press Y", "Press T"))
+				break
+			end
+		end
+	end
+	if not id and logbook.Flights >= 1 then
+		if not seen.tanks and state.mode == "parked" then
+			id, text = "tanks", how("Tap Tanks", "Press B", "Press F") .. " to carry less fuel on a short hop: the plane flies faster, with less to spare for a storm."
+		elseif not seen.cockpit and state.mode == "flying" then
+			id, text = "cockpit", how("Tap Cockpit", "Press D-pad up", "Press V") .. " to fly from the pilot's seat."
+		end
+	end
+	if not id then
+		return nil
+	end
+	seen[id] = true
+	coachState.tip, coachState.tipUntil = text, now + 9
+	return text
+end
+
 local function updateCoach()
-	local step, text = coachStep()
-	coach.Visible = step ~= nil
+	local step, text, target = coachStep()
+	local tip = nil
 	if not step then
-		if coachShown then
-			coachShown = nil
+		tip = coachTip()
+		text = tip
+	end
+	coach.Visible = text ~= nil
+	-- The outline goes round the request board, or the button the step is about.
+	local glowOn = if target == "card" then boardPanel elseif target == "act" and actButton.Visible then actButton else nil
+	if coachGlow.Parent ~= glowOn then
+		coachGlow.Parent = glowOn
+		-- Inside the board's edge, which clips; outside a button's.
+		coachGlow.Size = if glowOn == boardPanel then UDim2.new(1, -6, 1, -6) else UDim2.new(1, 10, 1, 10)
+	end
+	coachGlow.Visible = glowOn ~= nil
+	if glowOn and not GuiService.ReducedMotionEnabled then
+		coachGlow.UIStroke.Transparency = 0.3 + 0.35 * math.sin(os.clock() * 5)
+	end
+	if not text then
+		if coachState.shown then
+			coachState.shown = nil
 			player:SetAttribute("CoachStep", 0)
+			player:SetAttribute("CoachTip", "")
 		end
 		return
 	end
@@ -2884,12 +2969,17 @@ local function updateCoach()
 	if coach.Size.X.Offset ~= width then
 		coach.Size = UDim2.fromOffset(width, 0)
 	end
-	if coachShown ~= text then
-		coachShown = text
-		coachTitle.Text = if step > COACH_STEPS then "FIRST FLIGHT: DONE" else string.format("FIRST FLIGHT: %d OF %d", step, COACH_STEPS)
+	if coachState.shown ~= text then
+		coachState.shown = text
+		coachTitle.Text = if tip
+			then "TIP"
+			elseif step > coachState.steps then "FIRST FLIGHT: DONE"
+			else string.format("FIRST FLIGHT: %d OF %d", step, coachState.steps)
 		coachText.Text = text
-		coachSkip.Visible = step <= COACH_STEPS
-		player:SetAttribute("CoachStep", step)
+		coachSkip.Text = if tip then "Got it" else "Skip the guide"
+		coachSkip.Visible = tip ~= nil or step <= coachState.steps
+		player:SetAttribute("CoachStep", step or 0)
+		player:SetAttribute("CoachTip", tip or "")
 	end
 end
 
@@ -3099,7 +3189,7 @@ end
 				end
 			end
 		end
-		viewButton.Visible = mission.phase ~= "board" and not mission.done
+		viewButton.Visible = mission.phase ~= "board" and not mission.done and logbook.Flights > 0 -- not on the first flight
 		viewButton.Text = if views.inside then "Chase view" else "Cockpit"
 
 		-- Title screen, easing back to the chase view once Fly is pressed.

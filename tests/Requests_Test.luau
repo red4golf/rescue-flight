@@ -275,6 +275,20 @@ return function(t)
 		expect.equal(bonus + penalty, 0)
 	end)
 
+	-- A new pilot's first request is the gentlest there is.
+	t.test("the first flight is one friendly animal on the shortest route", function()
+		local request = Requests.firstFlight(cfg, "Home")
+		expect.equal(request.Reason.Key, "adoption")
+		expect.equal(#request.Animals, 1)
+		expect.equal(request.Moods[request.Animals[1].Name], "playful")
+		expect.equal(request.Trips, 1)
+		expect.equal(request.Pickup, "Diversion") -- nearer to Home than Remote
+		expect.equal(request.Dropoff, "Home")
+		expect.equal(request.Stormy, false)
+		expect.equal(request.Pay, request.Reason.Base)
+		expect.truthy(request.Par > 0)
+	end)
+
 	-- Fuel against load: fuel left behind is weight the plane can carry as animals.
 	t.test("taking less fuel lets a plane lift more", function()
 		local heavy = { Key = "heavy", Spaces = 10, Payload = 400, PilotWeight = 180, FuelWeight = 300, BurnPerPound = 0.001 }

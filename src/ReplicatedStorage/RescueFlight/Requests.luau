@@ -146,6 +146,53 @@ function Requests.loadBurn(cfg, animals, plane)
 	return 1 + weight * (plane or cfg.Planes[1]).BurnPerPound
 end
 
+-- Puts a request together from its parts and works out what it takes and pays.
+local function makeRequest(cfg, from, route, reason, animals, moods, plane, weather)
+	local loads = Requests.trips(cfg, animals, plane)
+	local spaces, weight = Requests.loadOf(animals)
+	local out = flatDistance(from.Center, route.pickup.Center)
+	local leg = flatDistance(route.pickup.Center, route.dropoff.Center)
+	-- Every trip after the first flies the leg back empty and then loaded again.
+	local distance = out + leg * (2 * #loads - 1)
+	return {
+		Reason = reason,
+		Pickup = route.pickup.Name,
+		Dropoff = route.dropoff.Name,
+		Animals = animals,
+		Moods = moods,
+		Trips = #loads,
+		Spaces = spaces,
+		Weight = weight,
+		Pay = reason.Base + (#loads - 1) * cfg.ExtraTripPay + math.max(0, #animals - reason.MaxAnimals) * cfg.ExtraAnimalPay,
+		Distance = distance,
+		Par = distance / cfg.CruiseSpeed * cfg.ParFactor,
+		Stormy = weather ~= nil
+			and (Requests.crossesStorm(weather, from.Center, route.pickup.Center) or Requests.crossesStorm(weather, route.pickup.Center, route.dropoff.Center)),
+	}
+end
+
+-- The one request a brand-new pilot is offered, parked at the strip named `fromName`:
+-- an adoption, one friendly dog, from the nearest strip and back. It is flown in calm
+-- weather (the caller's job), so nothing on it can go badly wrong.
+function Requests.firstFlight(cfg, fromName, plane)
+	plane = plane or cfg.Planes[1]
+	local from = stripNamed(cfg, fromName)
+	local pickup
+	for _, strip in cfg.Strips do
+		if strip.Name ~= fromName and (not pickup or flatDistance(from.Center, strip.Center) < flatDistance(from.Center, pickup.Center)) then
+			pickup = strip
+		end
+	end
+	local reason
+	for _, candidate in cfg.Reasons do
+		if candidate.Key == "adoption" then
+			reason = candidate
+		end
+	end
+	local animal = cfg.Animals[1]
+	return makeRequest(cfg, from, { pickup = pickup, dropoff = from }, reason, { animal }, { [animal.Name] = "playful" }, plane, nil)
+end
+
 -- Offers cfg.RequestCount requests to a pilot parked at the strip named `fromName`.
 -- Each picks up at another strip and drops off somewhere other than its pickup. No
 -- two share a route, a reason or an animal, and none needs more trips than its reason
@@ -197,27 +244,7 @@ function Requests.roll(cfg, rng, fromName, weather, plane)
 			moods[animal.Name] = if isScared then "scared" else "playful"
 			scared += if isScared then 1 else 0
 		end
-		local loads = Requests.trips(cfg, animals, plane)
-		local spaces, weight = Requests.loadOf(animals)
-		local out = flatDistance(from.Center, route.pickup.Center)
-		local leg = flatDistance(route.pickup.Center, route.dropoff.Center)
-		-- Every trip after the first flies the leg back empty and then loaded again.
-		local distance = out + leg * (2 * #loads - 1)
-		table.insert(requests, {
-			Reason = reason,
-			Pickup = route.pickup.Name,
-			Dropoff = route.dropoff.Name,
-			Animals = animals,
-			Moods = moods,
-			Trips = #loads,
-			Spaces = spaces,
-			Weight = weight,
-			Pay = reason.Base + (#loads - 1) * cfg.ExtraTripPay + math.max(0, #animals - reason.MaxAnimals) * cfg.ExtraAnimalPay,
-			Distance = distance,
-			Par = distance / cfg.CruiseSpeed * cfg.ParFactor,
-			Stormy = weather ~= nil
-				and (Requests.crossesStorm(weather, from.Center, route.pickup.Center) or Requests.crossesStorm(weather, route.pickup.Center, route.dropoff.Center)),
-		})
+		table.insert(requests, makeRequest(cfg, from, route, reason, animals, moods, plane, weather))
 	end
 	return requests
 end
