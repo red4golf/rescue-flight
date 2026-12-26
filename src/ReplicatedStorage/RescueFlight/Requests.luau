@@ -65,6 +65,24 @@ function Requests.planeNamed(cfg, key)
 	return nil
 end
 
+-- Whether a request is one the pilot's rating opens (`allowed`, from Ratings.allowed;
+-- nil allows everything): its reason, the length of its hop, and whether its route
+-- runs through the storm. Used for requests that were not dealt by Requests.roll,
+-- such as a load from a job the pilots share. Group size is not held against those.
+function Requests.permits(cfg, request, allowed)
+	if not allowed then
+		return true
+	end
+	if not allowed.Reasons[request.Reason.Key] then
+		return false
+	end
+	if request.Stormy and not allowed.Storms then
+		return false
+	end
+	local pickup, dropoff = stripNamed(cfg, request.Pickup), stripNamed(cfg, request.Dropoff)
+	return flatDistance(pickup.Center, dropoff.Center) <= allowed.MaxLeg
+end
+
 -- The most animals dispatch will ask this plane to move for a reason. `allowed`
 -- (optional, from Ratings.allowed) can hold a pilot to the usual groups.
 function Requests.maxAnimals(reason, plane, allowed)

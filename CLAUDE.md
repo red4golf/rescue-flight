@@ -22,7 +22,7 @@ These notes are what the code does not tell you. Keep them short and current.
 | Repo | In the place |
 | --- | --- |
 | `src/ReplicatedStorage/RescueFlight/*.luau` | `ReplicatedStorage.RescueFlight.*` (shared rules: Config, FlightModel, Requests, Logbook, Ratings, PlaneModels, ShelterStaff) |
-| `src/ReplicatedStorage/RescueFlight/Client/*.luau` | `ReplicatedStorage.RescueFlight.Client.*` (Ui, Sounds, Sky, Coach, Views, Ambient, Others) |
+| `src/ReplicatedStorage/RescueFlight/Client/*.luau` | `ReplicatedStorage.RescueFlight.Client.*` (Ui, Sounds, Sky, Coach, Views, Ambient, Others, Certificate) |
 | `src/ServerScriptService/RescueFlightServer.server.luau` | `ServerScriptService.RescueFlightServer` |
 | `src/ServerStorage/RescueFlight/*.luau` | `ServerStorage.RescueFlight.*` (Profiles, TeamJobs) |
 | `src/StarterPlayerScripts/FlightClient.client.luau` | `StarterPlayer.StarterPlayerScripts.FlightClient` |
@@ -85,7 +85,8 @@ Client:
 - `DebugCall`: makes that radio callout.
 - `DebugRating`: a rating's key (`student`, `private`, `instrument`, `commercial`,
   `multi`); the next board is dealt as for that rating. `DebugRefresh`: fetches the
-  logbook from the server again.
+  logbook from the server again. `DebugCertificate`: shows the certificate for that
+  rating's key.
 
 Server: `DebugGrant` (coins), `DebugFlights` (logbook totals of a pilot with that
 many flights, for ratings; set `DebugRefresh` on the client after), `DebugTeamHelp`, `DebugTeamHold`, `DebugGhost`,
@@ -93,7 +94,7 @@ many flights, for ratings; set `DebugRefresh` on the client after), `DebugTeamHe
 
 The client reports state through attributes too, among them `Mode`, `Phase`, `Strip`,
 `Pos`, `Yaw`, `Fuel`, `Coins`, `Plane`, `Requests`, `Pickup`, `Dropoff`, `Aboard`,
-`Done`, `Daylight`, `Rating`, `Cockpit`, `CoachStep`, `AutoStage`, `AutoErrorCount`, `AutoErrors`.
+`Done`, `Daylight`, `Rating`, `Certificate`, `Cockpit`, `CoachStep`, `AutoStage`, `AutoErrorCount`, `AutoErrors`.
 
 **Names.** Strips: `Home` (Gull Harbor), `Remote` (Pine Ridge), `Diversion`
 (Otter Creek), `Seal` (Seal Rock), `Cedar` (Cedar Bay), `Drift` (Driftwood Key).

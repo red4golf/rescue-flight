@@ -162,6 +162,49 @@ return function(t)
 		end
 	end)
 
+	t.test("what is left to do for the next rating is put in words", function()
+		local book = Logbook.new()
+		book.Flights, book.Animals, book.Relaxed = 7, 12, 3
+		local wanted, progress = Ratings.next(cfg, book)
+		expect.equal(wanted.Key, "instrument")
+		expect.equal(Ratings.remainingWords(progress), string.format("1 more flight and %d more relaxed arrivals", wanted.Relaxed - 3))
+		book.Relaxed = wanted.Relaxed
+		local _, nearly = Ratings.next(cfg, book)
+		expect.equal(Ratings.remainingWords(nearly), "1 more flight")
+	end)
+
+	t.test("a shared request is only offered if the rating opens it", function()
+		local student = Ratings.allowed(cfg, 1)
+		local reason
+		for _, candidate in cfg.Reasons do
+			if candidate.Key == cfg.Team.RelayReason then
+				reason = candidate
+			end
+		end
+		local function request(from, to, stormy)
+			return { Reason = reason, Pickup = from, Dropoff = to, Stormy = stormy }
+		end
+		-- With no rating given, anything goes.
+		expect.truthy(Requests.permits(cfg, request("Home", "Remote", true), nil))
+		-- A short clear hop is open to a student; the same hop through the storm is not.
+		expect.truthy(Requests.permits(cfg, request("Seal", "Home", false), student))
+		expect.falsy(Requests.permits(cfg, request("Seal", "Home", true), student))
+		-- Nor is a hop longer than a student's routes.
+		expect.falsy(Requests.permits(cfg, request("Home", "Remote", false), student))
+		-- Nor a reason not yet opened.
+		local vet = request("Seal", "Home", false)
+		for _, candidate in cfg.Reasons do
+			if candidate.Key == "medical" then
+				vet.Reason = candidate
+			end
+		end
+		expect.falsy(Requests.permits(cfg, vet, student))
+		-- With every rating, all of them are.
+		local top = Ratings.allowed(cfg, #cfg.Ratings)
+		expect.truthy(Requests.permits(cfg, request("Home", "Remote", true), top))
+		expect.truthy(Requests.permits(cfg, vet, top))
+	end)
+
 	t.test("a plane that needs a rating cannot be bought without it", function()
 		local twin = Requests.planeNamed(cfg, "twin")
 		expect.truthy(twin.Rating ~= nil)

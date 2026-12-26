@@ -68,7 +68,7 @@ function Ratings.next(cfg, book)
 	for _, need in NEEDS do
 		local wanted = rating[need.Key] or 0
 		if wanted > 0 then
-			table.insert(progress, { have = math.min(total(book, need.Key), wanted), need = wanted, label = if wanted == 1 then need.One else need.Many })
+			table.insert(progress, { have = math.min(total(book, need.Key), wanted), need = wanted, label = if wanted == 1 then need.One else need.Many, one = need.One, many = need.Many })
 		end
 	end
 	return rating, progress
@@ -81,6 +81,18 @@ function Ratings.progressWords(progress)
 		table.insert(parts, string.format("%d of %d %s", item.have, item.need, item.label))
 	end
 	return table.concat(parts, ", ")
+end
+
+-- "2 more flights and 1 more relaxed arrival": what is still to do.
+function Ratings.remainingWords(progress)
+	local parts = {}
+	for _, item in progress do
+		local left = item.need - item.have
+		if left > 0 then
+			table.insert(parts, string.format("%d more %s", left, if left == 1 then item.one else item.many))
+		end
+	end
+	return table.concat(parts, " and ")
 end
 
 -- What dispatch will offer a pilot who holds the rating at this place on the ladder

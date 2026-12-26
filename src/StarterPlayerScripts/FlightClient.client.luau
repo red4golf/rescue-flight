@@ -539,6 +539,22 @@ new("UIListLayout", {
 	Padding = UDim.new(0, 8),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 }, boardCards)
+-- One line under the cards: the next rating and what it will open.
+new("TextLabel", {
+	Name = "NextRating",
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 14, 1, -6),
+	Size = UDim2.new(1, -28, 0, 18),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = Color3.fromRGB(200, 208, 222),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	RichText = true,
+	Visible = false,
+	ZIndex = 9,
+}, boardPanel)
 
 ---------------------------------------------------------------------------
 -- Input: InputActions for keyboard and gamepad, a drag stick for touch and mouse
@@ -1788,8 +1804,10 @@ local function finish(title, payout, detail, delay, toStrip, delivered, animals)
 	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes, views.daylight and views.daylight.Key))
 	-- A flight that earns the pilot a new rating says so on the result panel.
 	local rated, ratedNow = Logbook.Ratings.of(Config, logbook)
+	-- The certificate follows once the coins have been counted.
 	if ratedNow > ratedBefore then
-		detail = string.format('%s\n<font color="#FFCD5A">New rating: %s.</font> Now open: %s.', detail, rated.Name, rated.Opens)
+		detail = string.format('%s\n<font color="#FFCD5A">New rating: %s.</font>', detail, rated.Name)
+		views.newRating = rated
 	end
 	player:SetAttribute("Rating", rated.Key)
 	if mission.request.Team and remotes then
@@ -2077,7 +2095,8 @@ views.offerTeam = function()
 						end
 					end
 					local offer = views.teamRequest(job, leg, taking)
-					if offer then
+					-- Only a load the pilot's rating opens: no storm routes for a student.
+					if offer and Requests.permits(Config, offer, views.allowed) then
 						offer.Team.Total = job.Total
 						table.insert(offers, offer)
 					end
@@ -2129,6 +2148,18 @@ views.claimTeam = function(index, request)
 	end)
 end
 
+views.certificate = require(client:WaitForChild("Certificate")).new({ gui = gui, sounds = sounds, player = player })
+-- Test hook: DebugCertificate shows the certificate for that rating (its Key), or
+-- hides it.
+player:GetAttributeChangedSignal("DebugCertificate"):Connect(function()
+	local rating = Logbook.Ratings.named(Config, player:GetAttribute("DebugCertificate"))
+	if rating then
+		views.certificate.show(rating, logbook)
+	else
+		views.certificate.hide()
+	end
+end)
+
 -- Rolls the day's weather and a fresh set of requests for wherever the plane is parked,
 -- and shows them. The DebugSeed player attribute forces the roll, for tests.
 local function openBoard()
@@ -2143,6 +2174,17 @@ local function openBoard()
 	end
 	local allowed = Logbook.Ratings.allowed(Config, held)
 	player:SetAttribute("Rating", rated.Key)
+	views.allowed = allowed
+	views.newRating = nil
+	views.certificate.hide()
+	-- Under the cards, what the next rating is and how far off. Not on the first board.
+	local nextRating, progress = Logbook.Ratings.next(Config, logbook)
+	local hint = boardPanel.NextRating
+	hint.Visible = nextRating ~= nil and logbookLoaded and logbook.Flights > 0
+	if hint.Visible then
+		hint.Text = string.format('<font color="#FFCD5A"><b>%s</b></font> in %s: opens %s.', nextRating.Name, Logbook.Ratings.remainingWords(progress), nextRating.Opens)
+	end
+	boardCards.Size = UDim2.new(1, -16, 1, if hint.Visible then -66 else -44)
 	requests = Requests.roll(Config, rng, state.strip, weather, plane, allowed)
 	-- A pilot with nothing in the logbook gets one easy request in calm weather. A
 	-- forced seed (tests) keeps the usual board.
@@ -2697,6 +2739,10 @@ local function updateHud(input)
 				sounds.play("Chime", 0.4)
 			end
 			soundFlags.counting = false
+			if views.newRating then
+				views.certificate.show(views.newRating, logbook)
+				views.newRating = nil
+			end
 		end
 	end
 	if not coinsHeld then
