@@ -332,6 +332,21 @@ return function(t)
 		expect.equal(event(s, "captured").strip, "Home")
 	end)
 
+	-- New pilots fly by day; after that a seed always gives the same time of day, and
+	-- over many seeds every time of day comes up.
+	t.test("the time of day is fixed by the seed, and day for new pilots", function()
+		local seen = {}
+		for seed = 1, 200 do
+			expect.equal(FM.rollDaylight(cfg, seed, 0).Key, "day")
+			local time = FM.rollDaylight(cfg, seed, cfg.Daylight.AfterFlights)
+			expect.equal(FM.rollDaylight(cfg, seed, cfg.Daylight.AfterFlights + 5).Key, time.Key)
+			seen[time.Key] = true
+		end
+		for _, time in cfg.Daylight.Times do
+			expect.truthy(seen[time.Key])
+		end
+	end)
+
 	-- Heading differences wrap the short way round.
 	t.test("angleDiff wraps to the short way round", function()
 		expect.near(FM.angleDiff(math.rad(350), math.rad(10)), math.rad(-20), 1e-6)

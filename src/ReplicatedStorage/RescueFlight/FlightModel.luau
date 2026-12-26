@@ -65,6 +65,27 @@ function FlightModel.rollWeather(cfg, rng)
 	return { wind = wind, cells = cells }
 end
 
+-- The time of day for the board dealt from a seed: one of cfg.Daylight.Times. It has
+-- its own roll, so that the weather and the requests a seed gives stay as they were.
+function FlightModel.rollDaylight(cfg, seed, flights)
+	local daylight = cfg.Daylight
+	if flights < daylight.AfterFlights then
+		return daylight.Times[1]
+	end
+	local total = 0
+	for _, time in daylight.Times do
+		total += time.Chance
+	end
+	local roll = Random.new(seed * 31 + 17):NextNumber() * total
+	for _, time in daylight.Times do
+		roll -= time.Chance
+		if roll < 0 then
+			return time
+		end
+	end
+	return daylight.Times[1]
+end
+
 function FlightModel.inStorm(weather, pos)
 	for _, cell in weather.cells do
 		if flatDistance(pos, cell.Center) < cell.Radius then

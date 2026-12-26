@@ -173,6 +173,7 @@ function Coach.new(ctx, live)
 	end
 
 	coach.card = card
+	live.coachCard = card -- the HUD keeps its floating labels out from behind it
 	function coach.update()
 		local step, text, target = coachState.step()
 		local tip = nil
@@ -180,7 +181,8 @@ function Coach.new(ctx, live)
 			tip = coachState.pick()
 			text = tip
 		end
-		card.Visible = text ~= nil
+		-- Nothing to say, or the logbook is open over where the card would be.
+		card.Visible = text ~= nil and not (ctx.covered and ctx.covered())
 		-- The outline goes round the request board, or the button the step is about.
 		local glowOn = if target == "card" then boardPanel elseif target == "act" and actButton.Visible then actButton else nil
 		if coachState.glow.Parent ~= glowOn then

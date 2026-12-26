@@ -392,7 +392,7 @@ local function mapDisc(center, radius, color, transparency)
 	return disc
 end
 
-local sky = require(client:WaitForChild("Sky")).new({ Config = Config, world = world, greyBox = greyBox, mapDisc = mapDisc })
+local sky = require(client:WaitForChild("Sky")).new({ Config = Config, world = world, greyBox = greyBox, mapDisc = mapDisc, live = live })
 for _, strip in Config.Strips do
 	new("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1893,15 +1893,16 @@ local function boardCard(index, request)
 	end
 	line(mood, Enum.Font.GothamMedium, 12, 16, Color3.fromRGB(255, 235, 190))
 	line(words.why, Enum.Font.GothamMedium, 13, 64, white)
-	local sky
+	-- The facts of the flight, a short line each.
+	local route
 	if not request.Stormy then
-		sky = "The direct route is clear."
+		route = "clear skies"
 	elseif reason.StormBurn then
-		sky = "A fierce storm is on the direct route."
+		route = "fierce storm on route"
 	else
-		sky = "The storm is on the direct route."
+		route = "storm on route"
 	end
-	line(string.format("%s studs. %s", Ui.withCommas(request.Distance), sky), Enum.Font.GothamMedium, 12, 30, soft)
+	line(string.format("%s studs, %s", Ui.withCommas(request.Distance), route), Enum.Font.GothamMedium, 12, 16, soft)
 	-- What the plane can carry decides how many trips the request takes.
 	line(
 		string.format("%s, %d lb", if request.Trips > 1 then request.Trips .. " trips" else "One trip", request.Weight),
@@ -1911,9 +1912,9 @@ local function boardCard(index, request)
 		if request.Trips > 1 then Color3.fromRGB(255, 200, 90) else soft
 	)
 	if team then
-		line(string.format("Pays %d coins, +%d each when %s", request.Pay, team.Bonus, team.When), Enum.Font.GothamBold, 13, 32, THEME.Gold)
+		line(string.format("%d coins, +%d each when %s", request.Pay, team.Bonus, team.When), Enum.Font.GothamBold, 12, 30, THEME.Gold)
 	else
-		line(string.format("Pays %d coins, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 13, 32, THEME.Gold)
+		line(string.format("%d coins, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 12, 30, THEME.Gold)
 	end
 	local accept = new("TextLabel", {
 		Name = "Accept",
@@ -2103,6 +2104,17 @@ local function openBoard()
 	mission = idleMission()
 	player:SetAttribute("WeatherSeed", seed)
 	sky.draw(weather)
+	-- The time of day is dealt with the board. The DebugTime player attribute ("day",
+	-- "dusk" or "night") forces it, for tests.
+	views.daylight = FlightModel.rollDaylight(Config, seed, if logbookLoaded then logbook.Flights else 0)
+	for _, time in Config.Daylight.Times do
+		if time.Key == player:GetAttribute("DebugTime") then
+			views.daylight = time
+		end
+	end
+	sky.setTime(views.daylight.Key)
+	boardPanel.Title.Text = "Requests from dispatch" .. views.daylight.Title
+	player:SetAttribute("Daylight", views.daylight.Key)
 	clearAnimals()
 	views.ungreet()
 	resultShowAt = nil
@@ -2124,6 +2136,15 @@ local function openBoard()
 		views.offerTeam()
 	end
 end
+
+-- Test hook: setting DebugTime changes the time of day there and then.
+player:GetAttributeChangedSignal("DebugTime"):Connect(function()
+	local key = player:GetAttribute("DebugTime")
+	if type(key) == "string" then
+		sky.setTime(key)
+		player:SetAttribute("Daylight", key)
+	end
+end)
 
 -- Says whether the wind helps or hinders a flight from one strip to another.
 local function windNote(fromName, toName)
@@ -2690,6 +2711,12 @@ local function updateHud(input)
 	table.sort(labelQueue, function(a, b)
 		return a.screenY > b.screenY
 	end)
+	-- The minimap and the guide's card must not hide a label: one that would sit behind
+	-- either goes just below it, still in line with what it marks.
+	local covers = { map }
+	if live.coachCard and live.coachCard.Visible then
+		table.insert(covers, live.coachCard)
+	end
 	for index, entry in labelQueue do
 		local moved = true
 		while moved do
@@ -2701,6 +2728,15 @@ local function updateHud(input)
 					entry.screenY = below.screenY - gap
 					moved = true
 				end
+			end
+		end
+		local half = (entry.height or 18) / 2
+		for _, cover in covers do
+			-- Labels are placed on the whole screen; the HUD keeps inside its safe area.
+			local from = cover.AbsolutePosition - fullGui.AbsolutePosition
+			local to = from + cover.AbsoluteSize
+			if entry.screenX > from.X - 60 and entry.screenX < to.X + 60 and entry.screenY > from.Y - half and entry.screenY < to.Y + half then
+				entry.screenY = to.Y + half + 4
 			end
 		end
 		entry.label.Position = UDim2.fromOffset(entry.screenX, entry.screenY)
@@ -2751,6 +2787,9 @@ local coach = require(client:WaitForChild("Coach")).new({
 	player = player,
 	state = state,
 	Config = Config,
+	covered = function()
+		return shown[logbookPanel] == true
+	end,
 }, live)
 require(client:WaitForChild("Views")).install(views, {
 	Config = Config,
@@ -2864,7 +2903,7 @@ RunService:BindToRenderStep("RescueFlight", Enum.RenderPriority.Camera.Value + 1
 			entry.part.CFrame = planeCFrame * entry.offset
 		end
 	end
-	sky.update(dt, state, weather)
+	sky.update(dt, state, weather, planeCFrame, plane.Key)
 	updateAnimals(dt)
 	updateStaff(dt)
 	sounds.update(dt, state)

@@ -1,11 +1,13 @@
 -- The weather as it is seen: storm cells and their cloud, the windsocks, the streaks
--- that show airspeed, and the dark, rain and lightning inside a storm.
+-- that show airspeed, and the dark, rain and lightning inside a storm. Also the time
+-- of day: sunset and night, the airfields' lamps and the plane's own lights.
 -- In Studio this lives at ReplicatedStorage.RescueFlight.Client.Sky.
 
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 
 local Ui = require(script.Parent.Ui)
+local PlaneModels = require(script.Parent.Parent.PlaneModels)
 local new = Ui.new
 
 local Sky = {}
@@ -149,6 +151,253 @@ function Sky.new(ctx)
 	local clearDensity = if atmosphere then atmosphere.Density else 0
 	local clearHaze = if atmosphere then atmosphere.Haze else 0
 	local stormLook = 0 -- 0 in clear air, 1 deep in the storm
+
+	-- The time of day. Day is the look studio/build_lighting.luau gave the place, read
+	-- here as it stands; sunset and night are other values for the same settings, and
+	-- one fades into the next. Night is a bright moonlit one: the ground, the sea and
+	-- the runways must stay easy to see.
+	local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds")
+	local grade = Lighting:FindFirstChild("Grade")
+	local rgb = Color3.fromRGB
+	local looks = {
+		day = {
+			Clock = Lighting.ClockTime,
+			Brightness = Lighting.Brightness,
+			Exposure = Lighting.ExposureCompensation,
+			Ambient = Lighting.Ambient,
+			Outdoor = Lighting.OutdoorAmbient,
+			Air = if atmosphere then atmosphere.Color else rgb(216, 222, 228),
+			Decay = if atmosphere then atmosphere.Decay else rgb(128, 146, 172),
+			Clouds = if clouds then clouds.Color else rgb(255, 250, 244),
+			Tint = if grade then grade.TintColor else Color3.new(1, 1, 1),
+			Lamps = 0,
+		},
+		dusk = {
+			Clock = 17.7,
+			Brightness = 2.3,
+			Exposure = 0.15,
+			Ambient = rgb(98, 86, 98),
+			Outdoor = rgb(150, 124, 118),
+			Air = rgb(236, 190, 156),
+			Decay = rgb(214, 120, 84),
+			Clouds = rgb(255, 216, 190),
+			Tint = rgb(255, 238, 220),
+			Lamps = 1,
+		},
+		night = {
+			Clock = 22,
+			Brightness = 2.2,
+			Exposure = 0.55,
+			Ambient = rgb(64, 74, 104),
+			Outdoor = rgb(92, 106, 150),
+			Air = rgb(74, 88, 124),
+			Decay = rgb(34, 44, 76),
+			Clouds = rgb(96, 106, 136),
+			Tint = rgb(220, 228, 255),
+			Lamps = 1,
+		},
+	}
+	local look = table.clone(looks.day) -- what is on screen now
+	local lookGoal = looks.day
+	local lookSettled = true
+	local lampsOn = false
+
+	-- The airfields' own lights. The apron lamps shine down at dusk and at night, and the
+	-- runway's edge and threshold lights are drawn bigger, to be found from far off.
+	local lampLights, runwayLights = {}, {}
+	for _, part in greyBox:GetDescendants() do
+		if part:IsA("BasePart") then
+			if part.Name == "LampHead" then
+				table.insert(lampLights, new("SpotLight", {
+					Face = Enum.NormalId.Bottom,
+					Angle = 120,
+					Range = 44,
+					Brightness = 2.4,
+					Color = rgb(255, 236, 196),
+					Shadows = false,
+					Enabled = false,
+				}, part))
+			elseif part.Name == "EdgeLight" or part.Name == "ThresholdLight" then
+				table.insert(runwayLights, { part = part, size = part.Size })
+			end
+		end
+	end
+
+	-- The plane's lights: red on the left wingtip, green on the right, white on the
+	-- tail, a landing light in the nose for take-off and landing, and a little glow so
+	-- that the plane itself can be seen from behind in the dark.
+	local planeLights = new("Folder", { Name = "PlaneLights" }, world)
+	local function lightPart(name, size, color)
+		return new("Part", {
+			Name = name,
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(size, size, size),
+			Color = color,
+			Material = Enum.Material.Neon,
+			Transparency = 1,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+		}, planeLights)
+	end
+	local navLeft = lightPart("NavLeft", 0.7, rgb(255, 60, 50))
+	local navRight = lightPart("NavRight", 0.7, rgb(70, 255, 120))
+	local navTail = lightPart("NavTail", 0.6, rgb(255, 250, 235))
+	local nose = lightPart("LandingLight", 0.6, rgb(255, 246, 224))
+	local landingLight = new("SpotLight", {
+		Face = Enum.NormalId.Front,
+		Angle = 60,
+		Range = 60,
+		Brightness = 5,
+		Color = rgb(255, 244, 220),
+		Shadows = false,
+		Enabled = false,
+	}, nose)
+	local glow = lightPart("Glow", 0.5, Color3.new(1, 1, 1))
+	local glowLight = new("PointLight", { Range = 30, Brightness = 0.7, Color = rgb(206, 218, 255), Shadows = false, Enabled = false }, glow)
+	-- Where the lights go on each plane, from the plane's centre. A plane drawn from a
+	-- mesh is felt for: a thin box is swept in from each side until it touches the mesh,
+	-- which finds the wingtips, the tail and the nose whatever the mesh's shape.
+	local lightSpots = {}
+	local function feel(body, planeCFrame, from, size, toward)
+		local only = RaycastParams.new()
+		only.FilterType = Enum.RaycastFilterType.Include
+		only.FilterDescendantsInstances = { body }
+		local hit = workspace:Blockcast(planeCFrame * CFrame.new(from), size, planeCFrame:VectorToWorldSpace(toward), only)
+		return hit and planeCFrame:PointToObjectSpace(hit.Position)
+	end
+	local function spotsFor(key, planeCFrame)
+		if not lightSpots[key] then
+			local body = nil
+			for _, entry in ctx.live.planeParts or {} do
+				if entry.part:IsA("MeshPart") and not entry.spin then
+					body = entry.part
+				end
+			end
+			if body then
+				local half = PlaneModels.halfSpan(ctx.live.planeParts)
+				body.CanQuery = true
+				local left = feel(body, planeCFrame, Vector3.new(0.5 - half, 60, 0), Vector3.new(0.2, 0.2, 80), Vector3.new(0, -120, 0))
+				local right = feel(body, planeCFrame, Vector3.new(half - 0.5, 60, 0), Vector3.new(0.2, 0.2, 80), Vector3.new(0, -120, 0))
+				local tail = feel(body, planeCFrame, Vector3.new(0, 0, 80), Vector3.new(0.2, 80, 0.2), Vector3.new(0, 0, -160))
+				local front = feel(body, planeCFrame, Vector3.new(0, 0, -80), Vector3.new(0.2, 80, 0.2), Vector3.new(0, 0, 160))
+				body.CanQuery = false
+				if left and right and tail and front then
+					lightSpots[key] = { left = left, right = right, tail = tail, nose = front + Vector3.new(0, -1.5, 1) }
+					return lightSpots[key]
+				end
+			end
+			local spots = { left = Vector3.new(-16, 0, 0), right = Vector3.new(16, 0, 0), tail = Vector3.new(0, 3, 12), nose = Vector3.new(0, -0.6, -10) }
+			for _, shape in PlaneModels.Shapes[key] do
+				local at, size = shape.CFrame.Position, shape.Size
+				if shape.Name == "WingTipLeft" then
+					spots.left = at - Vector3.new(size.X / 2, 0, 0)
+				elseif shape.Name == "WingTipRight" then
+					spots.right = at + Vector3.new(size.X / 2, 0, 0)
+				elseif shape.Name == "Fin" then
+					spots.tail = at + Vector3.new(0, size.Y / 2, size.Z / 2)
+				elseif shape.Name == "Cowl" or shape.Name == "NoseCone" then
+					spots.nose = at + Vector3.new(0, -size.Y / 2, -size.Z / 2)
+				end
+			end
+			for name, spot in spots do
+				spots[name] = spot * Config.PlaneScale
+			end
+			lightSpots[key] = spots
+		end
+		return lightSpots[key]
+	end
+
+	local function setLamps(on)
+		lampsOn = on
+		for _, light in lampLights do
+			light.Enabled = on
+		end
+		for _, entry in runwayLights do
+			entry.part.Size = if on then entry.size * 2.4 else entry.size
+		end
+		for _, part in { navLeft, navRight, navTail } do
+			part.Transparency = if on then 0 else 1
+		end
+		glowLight.Enabled = on
+		if not on then
+			nose.Transparency = 1
+			landingLight.Enabled = false
+		end
+	end
+
+	local function showLook()
+		Lighting.ClockTime = look.Clock
+		Lighting.Brightness = look.Brightness
+		Lighting.ExposureCompensation = look.Exposure
+		Lighting.Ambient = look.Ambient
+		Lighting.OutdoorAmbient = look.Outdoor
+		if atmosphere then
+			atmosphere.Color = look.Air
+			atmosphere.Decay = look.Decay
+		end
+		if clouds then
+			clouds.Color = look.Clouds
+		end
+		if grade then
+			grade.TintColor = look.Tint
+		end
+		if (look.Lamps > 0.5) ~= lampsOn then
+			setLamps(look.Lamps > 0.5)
+		end
+	end
+
+	-- Sets the time of day: "day", "dusk" or "night". It fades over a few seconds, or
+	-- changes at once when atOnce is true.
+	function sky.setTime(key, atOnce)
+		lookGoal = looks[key] or looks.day
+		lookSettled = false
+		if atOnce then
+			look = table.clone(lookGoal)
+			lookSettled = true
+			showLook()
+		end
+	end
+
+	local function updateDaylight(dt)
+		if lookSettled then
+			return
+		end
+		local step = math.min(1, 1.1 * dt)
+		local far = false
+		for name, goal in lookGoal do
+			local now = look[name]
+			if typeof(goal) == "Color3" then
+				look[name] = now:Lerp(goal, step)
+				far = far or math.abs(goal.R - now.R) + math.abs(goal.G - now.G) + math.abs(goal.B - now.B) > 0.01
+			else
+				look[name] = now + (goal - now) * step
+				far = far or math.abs(goal - now) > 0.01
+			end
+		end
+		if not far then
+			look = table.clone(lookGoal)
+			lookSettled = true
+		end
+		showLook()
+	end
+
+	local function updatePlaneLights(state, planeCFrame, planeKey)
+		if not lampsOn or not planeCFrame then
+			return
+		end
+		local spots = spotsFor(planeKey, planeCFrame)
+		navLeft.CFrame = planeCFrame * CFrame.new(spots.left)
+		navRight.CFrame = planeCFrame * CFrame.new(spots.right)
+		navTail.CFrame = planeCFrame * CFrame.new(spots.tail)
+		nose.CFrame = planeCFrame * CFrame.new(spots.nose)
+		glow.CFrame = planeCFrame * CFrame.new(0, 9, 4)
+		local landing = state.mode == "takeoff" or state.mode == "landing"
+		landingLight.Enabled = landing
+		nose.Transparency = if landing then 0 else 1
+	end
 	local flash, nextFlash = 0, 0
 	local rainRandom = Random.new()
 	local rain = {}
@@ -230,9 +479,12 @@ function Sky.new(ctx)
 		end
 	end
 
-	function sky.update(dt, state, weather)
+	-- planeCFrame and planeKey say where the plane is drawn and which plane it is.
+	function sky.update(dt, state, weather, planeCFrame, planeKey)
+		updateDaylight(dt)
 		updateStreaks(dt, state, weather)
 		updateWeatherLook(dt, state, weather)
+		updatePlaneLights(state, planeCFrame, planeKey)
 	end
 	return sky
 end

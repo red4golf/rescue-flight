@@ -45,6 +45,19 @@ local Config = {
 		CrosswindMax = 6,
 	},
 
+	-- The time of day a board's flights are flown at: the afternoon, sunset or night.
+	-- It changes how the flight looks and nothing else. A pilot with fewer than
+	-- AfterFlights flights in the logbook always flies by day; after that each board
+	-- draws one of Times, by Chance. Title is added to the board's heading.
+	Daylight = {
+		AfterFlights = 2,
+		Times = {
+			{ Key = "day", Title = "", Chance = 55 },
+			{ Key = "dusk", Title = ", this evening", Chance = 25 },
+			{ Key = "night", Title = ", tonight", Chance = 20 },
+		},
+	},
+
 	-- Height. Above WindAloft.From the wind picks up, until at WindAloft.To it blows
 	-- (1 + Gain) times as hard: worth climbing for with the wind behind, and worth
 	-- staying low against it. But above Icing.Level ice builds on the wings (in
