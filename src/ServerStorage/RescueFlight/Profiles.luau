@@ -109,6 +109,20 @@ function Profiles:plane(userId, key, owned)
 	return session.book
 end
 
+-- For tests in Studio: gives a pilot who is here the totals of someone with this many
+-- flights, two animals on each and one of the two arriving relaxed.
+function Profiles:logged(userId, flights)
+	local session = self.sessions[userId]
+	if not session or type(flights) ~= "number" or flights ~= flights then
+		return
+	end
+	flights = math.clamp(math.floor(flights), 0, 100000)
+	session.book.Flights = flights
+	session.book.Animals = flights * 2
+	session.book.Relaxed = flights
+	session.dirty = true
+end
+
 -- Gives a pilot coins: a team request's bonus, or a test's in Studio. For a pilot who
 -- has left the game they are added to the saved logbook, or failing that kept until
 -- the pilot next loads here. (This yields when it has to reach the store.)

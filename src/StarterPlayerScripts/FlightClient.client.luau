@@ -798,6 +798,30 @@ local function showLogbook(visible)
 			child:Destroy()
 		end
 	end
+	-- The rating held is in the heading, and the first card is the next one up.
+	local rated = Logbook.Ratings.of(Config, logbook)
+	local nextRating, progress = Logbook.Ratings.next(Config, logbook)
+	logbookPanel.Title.Text = "Logbook: " .. rated.Name
+	local ratingCard = new("TextLabel", {
+		Name = "Rating",
+		Size = UDim2.new(1, -8, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = Color3.fromRGB(58, 50, 30),
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextWrapped = true,
+		RichText = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = if nextRating
+			then string.format('<font color="#FFCD5A"><b>Next rating: %s.</b></font> %s. Opens %s.', nextRating.Name, Logbook.Ratings.progressWords(progress), nextRating.Opens)
+			else '<font color="#FFCD5A"><b>You hold every rating.</b></font> Dispatch offers you everything it has.',
+		LayoutOrder = -1,
+		ZIndex = 22,
+	}, logbookList)
+	new("UICorner", { CornerRadius = UDim.new(0, 8) }, ratingCard)
+	new("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, ratingCard)
 	if #logbook.Entries == 0 then
 		new("TextLabel", {
 			Size = UDim2.new(1, -8, 0, 40),
@@ -895,6 +919,13 @@ logbookButton.Activated:Connect(function()
 end)
 logbookClose.Activated:Connect(function()
 	showLogbook(false)
+end)
+-- Test hook: DebugRefresh fetches the logbook from the server again, after a test
+-- has changed it there.
+player:GetAttributeChangedSignal("DebugRefresh"):Connect(function()
+	if remotes then
+		adoptLogbook(remotes.GetLogbook:InvokeServer())
+	end
 end)
 -- Test hook: DebugLogbook opens (true) or closes (false) the logbook.
 player:GetAttributeChangedSignal("DebugLogbook"):Connect(function()
@@ -1007,6 +1038,9 @@ do
 		local owned = table.find(logbook.Planes, entry.Key) ~= nil
 		local flying = logbook.Plane == entry.Key
 		local short = entry.Price - coins
+		-- A plane that needs a rating the pilot does not hold cannot be bought yet.
+		local may, wants = Logbook.Ratings.mayFly(Config, logbook, entry)
+		local locked = not owned and not may
 		title.Text = string.format("%s  (%d of %d)", entry.Name, index, #Config.Planes)
 		about.Text = string.format(
 			"%s\n%d crate spaces, %d lb of animals and crates on full tanks.\nCruise %d, boost %d.",
@@ -1020,14 +1054,15 @@ do
 		action.Text = if flying
 			then "Flying this"
 			elseif owned then "Fly this"
+			elseif locked then "Needs the\n" .. wants.Name
 			elseif short <= 0 then string.format("Buy: %d coins", entry.Price)
 			else string.format("%d coins\n(%d more)", entry.Price, short)
 		action.BackgroundColor3 = if flying
 			then Color3.fromRGB(60, 70, 85)
-			elseif owned or short <= 0 then Color3.fromRGB(50, 140, 80)
+			elseif owned or (short <= 0 and not locked) then Color3.fromRGB(50, 140, 80)
 			else Color3.fromRGB(90, 80, 60)
 		action.AutoButtonColor = not flying
-		actionKey = if not flying and (owned or short <= 0) then entry.Key else nil
+		actionKey = if not flying and (owned or (short <= 0 and not locked)) then entry.Key else nil
 		previous.Visible = #Config.Planes > 1
 		following.Visible = #Config.Planes > 1
 	end
@@ -1749,7 +1784,14 @@ local function finish(title, payout, detail, delay, toStrip, delivered, animals)
 		table.insert(outcomes, { Name = name, Mood = mission.request.Moods[name], Calm = mission.calm[name], Sick = mission.sick[name] == true })
 	end
 	coinsHeld = true
+	local _, ratedBefore = Logbook.Ratings.of(Config, logbook)
 	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes, views.daylight and views.daylight.Key))
+	-- A flight that earns the pilot a new rating says so on the result panel.
+	local rated, ratedNow = Logbook.Ratings.of(Config, logbook)
+	if ratedNow > ratedBefore then
+		detail = string.format('%s\n<font color="#FFCD5A">New rating: %s.</font> Now open: %s.', detail, rated.Name, rated.Opens)
+	end
+	player:SetAttribute("Rating", rated.Key)
 	if mission.request.Team and remotes then
 		-- A load from a job the pilots share: the server moves the animals on.
 		remotes.FinishTeamJob:FireServer(delivered, mission.calm)
@@ -2093,7 +2135,15 @@ local function openBoard()
 	local seed = player:GetAttribute("DebugSeed") or seedRandom:NextInteger(1, 1000000)
 	local rng = Random.new(seed)
 	weather = FlightModel.rollWeather(Config, rng)
-	requests = Requests.roll(Config, rng, state.strip, weather, plane)
+	-- What dispatch offers depends on the pilot's rating. The DebugRating player
+	-- attribute (a rating's Key) forces it, for tests.
+	local rated, held = Logbook.Ratings.of(Config, logbook)
+	if Logbook.Ratings.named(Config, player:GetAttribute("DebugRating")) then
+		rated, held = Logbook.Ratings.named(Config, player:GetAttribute("DebugRating"))
+	end
+	local allowed = Logbook.Ratings.allowed(Config, held)
+	player:SetAttribute("Rating", rated.Key)
+	requests = Requests.roll(Config, rng, state.strip, weather, plane, allowed)
 	-- A pilot with nothing in the logbook gets one easy request in calm weather. A
 	-- forced seed (tests) keeps the usual board.
 	if logbookLoaded and logbook.Flights == 0 and not player:GetAttribute("DebugSeed") then
@@ -2106,7 +2156,7 @@ local function openBoard()
 	sky.draw(weather)
 	-- The time of day is dealt with the board. The DebugTime player attribute ("day",
 	-- "dusk" or "night") forces it, for tests.
-	views.daylight = FlightModel.rollDaylight(Config, seed, if logbookLoaded then logbook.Flights else 0)
+	views.daylight = FlightModel.rollDaylight(Config, seed, if logbookLoaded and allowed.Night then logbook.Flights else 0)
 	for _, time in Config.Daylight.Times do
 		if time.Key == player:GetAttribute("DebugTime") then
 			views.daylight = time

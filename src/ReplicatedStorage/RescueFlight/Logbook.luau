@@ -3,8 +3,12 @@
 -- out of storage goes through clean() or cleanEntry() before it is trusted.
 
 local Requests = require(script.Parent.Requests)
+local Ratings = require(script.Parent.Ratings)
 
 local Logbook = {}
+
+-- The pilot's rating is read from the logbook: see Ratings.
+Logbook.Ratings = Ratings
 
 Logbook.Version = 1
 
@@ -64,14 +68,18 @@ function Logbook.maxPayout(cfg, reason)
 		+ most * cfg.Temperament.CareBonus
 end
 
--- Buys a plane with the logbook's coins and makes it the one flown. Returns true, or
--- false and why not.
+-- Buys a plane with the logbook's coins and makes it the one flown. A plane with a
+-- Rating needs the pilot to hold it. Returns true, or false and why not.
 function Logbook.buy(cfg, book, key)
 	local plane = type(key) == "string" and Requests.planeNamed(cfg, key)
 	if not plane then
 		return false, "There is no such plane."
 	elseif table.find(book.Planes, plane.Key) then
 		return false, "You already own it."
+	end
+	local may, rating = Ratings.mayFly(cfg, book, plane)
+	if not may then
+		return false, string.format("Needs the %s.", rating.Name)
 	elseif book.Coins < plane.Price then
 		return false, string.format("%d more coins needed.", plane.Price - book.Coins)
 	end

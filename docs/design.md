@@ -70,7 +70,7 @@ In order of importance:
 3. **Planes.** Five tiers, from the four-seat single to a twin-engine hauler, each with more room, payload and range, which open requests you could not take before. Three ship in version 1.
 4. **Places and weather.** More strips and harder routes open as you fly further.
 5. **Shelter trust.** Fly for one shelter often and it offers you its harder, better-paid requests first.
-6. **Pilot ratings.** Milestones named after real ones, each of which opens a kind of request: longer routes, worse weather, bigger loads. This replaces the earlier "reset for a multiplier" idea.
+6. **Pilot ratings.** Milestones named after real ones, each of which opens a kind of request: longer routes, worse weather, bigger loads. This replaces the earlier "reset for a multiplier" idea. Built: the ladder is Student Pilot (adoptions and full shelters, short routes, clear daylight), Private Pilot at 3 flights (night flights, longer routes, vet requests), Instrument Rating at 8 flights and 6 relaxed arrivals (routes through the storm, flood evacuations), Commercial Pilot at 15 flights and 25 animals (larger groups), and Multi-Engine Rating at 24 flights and 20 relaxed arrivals (the Osprey Twin). A rating is worked out from the logbook's totals, so it cannot be bought and is never stored. The numbers are in `Config.Ratings` and are first guesses, to be tuned by play.
 
 There is no sanctuary and no collecting. Animals do not stay with the pilot; they go on to a home, and the logbook remembers them.
 

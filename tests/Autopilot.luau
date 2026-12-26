@@ -151,6 +151,9 @@ function Autopilot.run(options)
 		end
 		stage("board")
 		task.wait(options.boardPause or 2)
+		-- Cleared first: setting an attribute to the value it already has changes nothing,
+		-- so the same card twice running would not be picked.
+		player:SetAttribute("DebugPick", nil)
 		player:SetAttribute("DebugPick", options.pick or 1)
 		task.wait(1)
 		stage("accepted")

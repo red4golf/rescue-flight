@@ -46,8 +46,9 @@ local Config = {
 	},
 
 	-- The time of day a board's flights are flown at: the afternoon, sunset or night.
-	-- It changes how the flight looks and nothing else. A pilot with fewer than
-	-- AfterFlights flights in the logbook always flies by day; after that each board
+	-- It changes how the flight looks and nothing else. A pilot not yet rated for night
+	-- flying (Ratings), or with fewer than AfterFlights flights in the logbook, always
+	-- flies by day; after that each board
 	-- draws one of Times, by Chance. Title is added to the board's heading, and Logged
 	-- is how the logbook says it.
 	Daylight = {
@@ -94,6 +95,8 @@ local Config = {
 	-- The longest hop, pickup to drop-off, that one pilot is asked to fly with animals
 	-- aboard. Towns farther apart than this are joined by a relay (Team).
 	MaxLeg = 3800,
+	-- A pilot not yet rated for longer routes (Ratings) is asked for hops no longer than this.
+	ShortLeg = 3000,
 	ParFactor = 2,
 	ExtraTripPay = 40,
 	Reasons = {
@@ -120,9 +123,28 @@ local Config = {
 	Planes = {
 		{ Key = "four", Name = "Kestrel", About = "Four-seat single, back seats out.", Price = 0, Spaces = 2, Payload = 600, PilotWeight = 180, BurnPerPound = 0.0012, FuelWeight = 300, SpeedPerPound = 0.0008, CruiseSpeed = 80, BoostSpeed = 125 },
 		{ Key = "six", Name = "Heron Six", About = "Six-seat single with a wide cargo door.", Price = 600, Spaces = 4, Payload = 950, PilotWeight = 180, BurnPerPound = 0.0008, FuelWeight = 500, SpeedPerPound = 0.0005, CruiseSpeed = 88, BoostSpeed = 135, BigRequests = true },
-		{ Key = "twin", Name = "Osprey Twin", About = "Six-seat twin with long-range tanks. A full cabin means leaving fuel behind.", Price = 1500, Spaces = 6, Payload = 440, PilotWeight = 180, BurnPerPound = 0.0004, FuelWeight = 1100, SpeedPerPound = 0.0002, CruiseSpeed = 100, BoostSpeed = 150, BigRequests = true },
+		{ Key = "twin", Name = "Osprey Twin", About = "Six-seat twin with long-range tanks. A full cabin means leaving fuel behind.", Price = 1500, Spaces = 6, Payload = 440, PilotWeight = 180, BurnPerPound = 0.0004, FuelWeight = 1100, SpeedPerPound = 0.0002, CruiseSpeed = 100, BoostSpeed = 150, BigRequests = true, Rating = "multi" },
 	},
 	ExtraAnimalPay = 20,
+
+	-- Pilot ratings, lowest first; every pilot starts with the first. A rating is earned
+	-- when the logbook shows this many Flights, Animals flown and Relaxed arrivals (one
+	-- left out asks for none), and it is worked out from those totals each time, never
+	-- stored. Each rating adds to what dispatch offers:
+	--   Reasons     the reasons (by Key) it opens
+	--   LongRoutes  hops up to MaxLeg, where a new pilot is held to ShortLeg
+	--   Night       flights at sunset and at night (see Daylight)
+	--   Storms      routes that run through the storm
+	--   BigLoads    the larger groups, for a plane with BigRequests
+	-- A plane with a Rating can only be bought by a pilot who holds it. Opens says what
+	-- the rating adds, to follow "Now open:" and "Opens".
+	Ratings = {
+		{ Key = "student", Name = "Student Pilot", Opens = "adoptions and full shelters, on short routes in clear daylight", Reasons = { "adoption", "overcrowded" } },
+		{ Key = "private", Name = "Private Pilot", Flights = 3, Opens = "night flights, longer routes and vet requests", Reasons = { "medical" }, LongRoutes = true, Night = true },
+		{ Key = "instrument", Name = "Instrument Rating", Flights = 8, Relaxed = 6, Opens = "routes through the storm, and flood evacuations", Reasons = { "disaster" }, Storms = true },
+		{ Key = "commercial", Name = "Commercial Pilot", Flights = 15, Animals = 25, Opens = "larger groups, for a plane with the room", BigLoads = true },
+		{ Key = "multi", Name = "Multi-Engine Rating", Flights = 24, Relaxed = 20, Opens = "the Osprey Twin, in the hangar" },
+	},
 
 	-- Team requests: jobs every pilot in the server shares (see TeamJobs on the server).
 	-- A relay takes animals between two airfields by way of a third, a leg at a time; a big job is

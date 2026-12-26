@@ -65,9 +65,11 @@ function Requests.planeNamed(cfg, key)
 	return nil
 end
 
--- The most animals dispatch will ask this plane to move for a reason.
-function Requests.maxAnimals(reason, plane)
-	return if plane.BigRequests then reason.BigAnimals or reason.MaxAnimals else reason.MaxAnimals
+-- The most animals dispatch will ask this plane to move for a reason. `allowed`
+-- (optional, from Ratings.allowed) can hold a pilot to the usual groups.
+function Requests.maxAnimals(reason, plane, allowed)
+	local big = plane.BigRequests and (allowed == nil or allowed.BigLoads)
+	return if big then reason.BigAnimals or reason.MaxAnimals else reason.MaxAnimals
 end
 
 -- The crate spaces and the weight, crates included, that a group of animals takes up.
@@ -202,22 +204,53 @@ end
 -- Each picks up at another strip and drops off somewhere other than its pickup. No
 -- two share a route, a reason or an animal, and none needs more trips than its reason
 -- allows. `weather` (optional) marks the requests whose direct route runs through the storm.
-function Requests.roll(cfg, rng, fromName, weather, plane)
+-- `allowed` (optional, from Ratings.allowed) is what the pilot's rating opens: which
+-- reasons, how long a hop, whether a route may cross the storm, and whether a plane
+-- with the room gets the larger groups. Where that would leave no route at all, the
+-- limit that emptied the board is set aside. Left out, everything is offered.
+function Requests.roll(cfg, rng, fromName, weather, plane, allowed)
 	plane = plane or cfg.Planes[1]
 	local from = stripNamed(cfg, fromName)
-	local routes = {}
-	for _, pickup in cfg.Strips do
-		if pickup.Name ~= fromName then
-			for _, dropoff in cfg.Strips do
-				local tooFar = flatDistance(pickup.Center, dropoff.Center) > (cfg.MaxLeg or math.huge)
-				if dropoff.Name ~= pickup.Name and not tooFar then
-					table.insert(routes, { pickup = pickup, dropoff = dropoff })
+	local function routesWithin(maxLeg)
+		local found = {}
+		for _, pickup in cfg.Strips do
+			if pickup.Name ~= fromName then
+				for _, dropoff in cfg.Strips do
+					local tooFar = flatDistance(pickup.Center, dropoff.Center) > maxLeg
+					if dropoff.Name ~= pickup.Name and not tooFar then
+						table.insert(found, { pickup = pickup, dropoff = dropoff })
+					end
 				end
 			end
 		end
+		return found
+	end
+	local routes = routesWithin(math.min(cfg.MaxLeg or math.huge, if allowed then allowed.MaxLeg else math.huge))
+	if #routes == 0 then
+		routes = routesWithin(cfg.MaxLeg or math.huge)
+	end
+	if allowed and not allowed.Storms and weather then
+		local clear = {}
+		for _, route in routes do
+			if not Requests.crossesStorm(weather, from.Center, route.pickup.Center) and not Requests.crossesStorm(weather, route.pickup.Center, route.dropoff.Center) then
+				table.insert(clear, route)
+			end
+		end
+		if #clear > 0 then
+			routes = clear
+		end
 	end
 	routes = shuffled(routes, rng)
-	local reasons = shuffled(cfg.Reasons, rng)
+	local offered = cfg.Reasons
+	if allowed then
+		offered = {}
+		for _, reason in cfg.Reasons do
+			if allowed.Reasons[reason.Key] then
+				table.insert(offered, reason)
+			end
+		end
+	end
+	local reasons = shuffled(offered, rng)
 	-- Animals are dealt from the end of the pool; a featured animal goes there first.
 	-- (Team animals are kept for the requests that pilots share.)
 	local own = {}
@@ -237,7 +270,7 @@ function Requests.roll(cfg, rng, fromName, weather, plane)
 	local requests = {}
 	for index = 1, math.min(cfg.RequestCount, #routes, #reasons) do
 		local route, reason = routes[index], reasons[index]
-		local wanted = rng:NextInteger(reason.MinAnimals, Requests.maxAnimals(reason, plane))
+		local wanted = rng:NextInteger(reason.MinAnimals, Requests.maxAnimals(reason, plane, allowed))
 		local animals = {}
 		for at = #pool, 1, -1 do
 			if #animals >= wanted then
