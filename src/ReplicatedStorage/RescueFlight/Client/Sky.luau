@@ -5,6 +5,7 @@
 
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
 
 local Ui = require(script.Parent.Ui)
 local PlaneModels = require(script.Parent.Parent.PlaneModels)
@@ -204,11 +205,13 @@ function Sky.new(ctx)
 
 	-- The airfields' own lights. The apron lamps shine down at dusk and at night, and the
 	-- runway's edge and threshold lights are drawn bigger, to be found from far off.
+	-- A lamp only casts light when the plane is near enough for it to be seen (see
+	-- Config.Daylight.LampRange); the lamp's own glow shows from any distance.
 	local lampLights, runwayLights = {}, {}
 	for _, part in greyBox:GetDescendants() do
 		if part:IsA("BasePart") then
 			if part.Name == "LampHead" then
-				table.insert(lampLights, new("SpotLight", {
+				table.insert(lampLights, { at = part.Position, light = new("SpotLight", {
 					Face = Enum.NormalId.Bottom,
 					Angle = 120,
 					Range = 44,
@@ -216,7 +219,7 @@ function Sky.new(ctx)
 					Color = rgb(255, 236, 196),
 					Shadows = false,
 					Enabled = false,
-				}, part))
+				}, part) })
 			elseif part.Name == "EdgeLight" or part.Name == "ThresholdLight" then
 				table.insert(runwayLights, { part = part, size = part.Size })
 			end
@@ -248,9 +251,9 @@ function Sky.new(ctx)
 	local nose = lightPart("LandingLight", 0.6, rgb(255, 246, 224))
 	local landingLight = new("SpotLight", {
 		Face = Enum.NormalId.Front,
-		Angle = 60,
-		Range = 60,
-		Brightness = 5,
+		Angle = 70,
+		Range = 90,
+		Brightness = 8,
 		Color = rgb(255, 244, 220),
 		Shadows = false,
 		Enabled = false,
@@ -310,10 +313,27 @@ function Sky.new(ctx)
 		return lightSpots[key]
 	end
 
+	local lampCheck = 0 -- when the lamps were last looked over
+	local function updateLamps(state)
+		local now = os.clock()
+		if not lampsOn or now - lampCheck < 0.5 then
+			return
+		end
+		lampCheck = now
+		local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		local range = if touch then Config.Daylight.LampRangeTouch else Config.Daylight.LampRange
+		for _, lamp in lampLights do
+			lamp.light.Enabled = (lamp.at - state.pos).Magnitude < range
+		end
+	end
+
 	local function setLamps(on)
 		lampsOn = on
-		for _, light in lampLights do
-			light.Enabled = on
+		lampCheck = 0
+		if not on then
+			for _, lamp in lampLights do
+				lamp.light.Enabled = false
+			end
 		end
 		for _, entry in runwayLights do
 			entry.part.Size = if on then entry.size * 2.4 else entry.size
@@ -392,7 +412,8 @@ function Sky.new(ctx)
 		navLeft.CFrame = planeCFrame * CFrame.new(spots.left)
 		navRight.CFrame = planeCFrame * CFrame.new(spots.right)
 		navTail.CFrame = planeCFrame * CFrame.new(spots.tail)
-		nose.CFrame = planeCFrame * CFrame.new(spots.nose)
+		-- Tipped down, so that the beam falls on the runway ahead.
+		nose.CFrame = planeCFrame * CFrame.new(spots.nose) * CFrame.Angles(math.rad(-16), 0, 0)
 		glow.CFrame = planeCFrame * CFrame.new(0, 9, 4)
 		local landing = state.mode == "takeoff" or state.mode == "landing"
 		landingLight.Enabled = landing
@@ -482,6 +503,7 @@ function Sky.new(ctx)
 	-- planeCFrame and planeKey say where the plane is drawn and which plane it is.
 	function sky.update(dt, state, weather, planeCFrame, planeKey)
 		updateDaylight(dt)
+		updateLamps(state)
 		updateStreaks(dt, state, weather)
 		updateWeatherLook(dt, state, weather)
 		updatePlaneLights(state, planeCFrame, planeKey)

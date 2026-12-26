@@ -9,7 +9,7 @@ local Logbook = {}
 Logbook.Version = 1
 
 function Logbook.new()
-	return { Version = Logbook.Version, Coins = 0, Flights = 0, Animals = 0, Relaxed = 0, Entries = {}, Plane = "four", Planes = { "four" } }
+	return { Version = Logbook.Version, Coins = 0, Flights = 0, Night = 0, Animals = 0, Relaxed = 0, Entries = {}, Plane = "four", Planes = { "four" } }
 end
 
 local function reasonNamed(cfg, key)
@@ -29,6 +29,16 @@ local function animalNamed(cfg, name)
 		end
 	end
 	return nil
+end
+
+-- The time of day a flight was flown at, from cfg.Daylight.Times; day if not known.
+local function timeNamed(cfg, key)
+	for _, time in cfg.Daylight.Times do
+		if time.Key == key then
+			return time
+		end
+	end
+	return cfg.Daylight.Times[1]
 end
 
 local function wholeNumber(value, low, high)
@@ -82,8 +92,9 @@ end
 
 -- Builds the entry for a finished flight. `outcomes` lists the animals carried, each
 -- { Name, Mood, Calm, Sick }. `delivered` is false when the plane ran dry and put
--- down somewhere else with them aboard.
-function Logbook.entry(request, toStrip, delivered, seconds, payout, outcomes)
+-- down somewhere else with them aboard. `time` is the time of day it was flown at:
+-- a Key from cfg.Daylight.Times.
+function Logbook.entry(request, toStrip, delivered, seconds, payout, outcomes, time)
 	local animals = {}
 	for _, outcome in outcomes do
 		table.insert(animals, { Name = outcome.Name, Mood = outcome.Mood, Calm = outcome.Calm, Sick = outcome.Sick == true })
@@ -95,6 +106,7 @@ function Logbook.entry(request, toStrip, delivered, seconds, payout, outcomes)
 		Delivered = delivered,
 		Seconds = seconds,
 		Payout = payout,
+		Time = time,
 		Animals = animals,
 	}
 end
@@ -140,6 +152,7 @@ function Logbook.cleanEntry(cfg, raw)
 		Payout = wholeNumber(raw.Payout, 0, most),
 		When = wholeNumber(raw.When, 0, 4102444800),
 		Heard = raw.Heard == true,
+		Time = timeNamed(cfg, raw.Time).Key,
 		Animals = animals,
 	}
 end
@@ -204,6 +217,7 @@ function Logbook.clean(cfg, raw)
 	end
 	book.Coins = wholeNumber(raw.Coins, 0, 1e9)
 	book.Flights = wholeNumber(raw.Flights, 0, 1e7)
+	book.Night = wholeNumber(raw.Night, 0, book.Flights)
 	book.Animals = wholeNumber(raw.Animals, 0, 1e7)
 	book.Relaxed = wholeNumber(raw.Relaxed, 0, book.Animals)
 	-- Planes: only ones the game knows, each once; the starter plane is always owned.
@@ -230,7 +244,7 @@ function Logbook.clean(cfg, raw)
 end
 
 -- Adds a finished flight, newest first, and pays its coins. A flight that carried no
--- animals pays but is not written down. Only the newest cfg.Logbook.MaxEntries flights
+-- animals pays but is not written down. Flights flown at night are counted. Only the newest cfg.Logbook.MaxEntries flights
 -- are kept in full; the totals remember the rest. Returns the cleaned entry, or nil.
 function Logbook.record(cfg, book, rawEntry, now)
 	local entry = Logbook.cleanEntry(cfg, rawEntry)
@@ -241,6 +255,9 @@ function Logbook.record(cfg, book, rawEntry, now)
 	book.Coins += entry.Payout
 	if #entry.Animals > 0 then
 		book.Flights += 1
+		if entry.Time == "night" then
+			book.Night += 1
+		end
 		book.Animals += #entry.Animals
 		for _, animal in entry.Animals do
 			if entry.Delivered and animal.Calm >= 1 then
@@ -280,12 +297,13 @@ function Logbook.describe(cfg, entry)
 			table.insert(news, Logbook.news(cfg, entry, logged))
 		end
 	end
+	local logged = timeNamed(cfg, entry.Time).Logged
 	return {
 		news = news,
 		label = reason.Label,
 		color = reason.Color,
 		route = string.format("%s to %s", from, to),
-		detail = string.format("%d coins, %d s", entry.Payout, entry.Seconds),
+		detail = string.format("%d coins, %d s%s", entry.Payout, entry.Seconds, if logged ~= "" then ", " .. logged else ""),
 		animals = lines,
 	}
 end

@@ -140,6 +140,23 @@ return function(t)
 		expect.truthy(diverted.animals[1]:find("is safe"))
 	end)
 
+	t.test("the time of day is written down, and night flights are counted", function()
+		local book = Logbook.new()
+		local night = Logbook.record(cfg, book, flight({ Time = "night" }), 1)
+		expect.equal(night.Time, "night")
+		expect.equal(book.Night, 1)
+		expect.truthy(Logbook.describe(cfg, night).detail:find("at night"))
+		-- An older entry with no time, or a made-up one, counts as a day flight.
+		expect.equal(Logbook.record(cfg, book, flight(), 2000).Time, "day")
+		expect.equal(Logbook.record(cfg, book, flight({ Time = "midnight feast" }), 3000).Time, "day")
+		expect.equal(Logbook.record(cfg, book, flight({ Time = "dusk" }), 4000).Time, "dusk")
+		expect.equal(book.Night, 1)
+		expect.falsy(Logbook.describe(cfg, book.Entries[2]).detail:find("at "))
+		-- A stored count can never be more than the flights flown.
+		expect.equal(Logbook.clean(cfg, { Flights = 3, Night = 99 }).Night, 3)
+		expect.equal(Logbook.clean(cfg, { Flights = 3 }).Night, 0)
+	end)
+
 	t.test("a plane is bought with coins, once, and becomes the one flown", function()
 		local book = Logbook.new()
 		local six = cfg.Planes[2]

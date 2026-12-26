@@ -784,9 +784,10 @@ local function showLogbook(visible)
 		return
 	end
 	logbookTotals.Text = string.format(
-		"%d flight%s, %d animal%s flown, %d arrived relaxed. %s",
+		"%d flight%s%s, %d animal%s flown, %d arrived relaxed. %s",
 		logbook.Flights,
 		if logbook.Flights == 1 then "" else "s",
+		if (logbook.Night or 0) > 0 then string.format(" (%d at night)", logbook.Night) else "",
 		logbook.Animals,
 		if logbook.Animals == 1 then "" else "s",
 		logbook.Relaxed,
@@ -1748,7 +1749,7 @@ local function finish(title, payout, detail, delay, toStrip, delivered, animals)
 		table.insert(outcomes, { Name = name, Mood = mission.request.Moods[name], Calm = mission.calm[name], Sick = mission.sick[name] == true })
 	end
 	coinsHeld = true
-	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes))
+	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes, views.daylight and views.daylight.Key))
 	if mission.request.Team and remotes then
 		-- A load from a job the pilots share: the server moves the animals on.
 		remotes.FinishTeamJob:FireServer(delivered, mission.calm)
@@ -1912,9 +1913,9 @@ local function boardCard(index, request)
 		if request.Trips > 1 then Color3.fromRGB(255, 200, 90) else soft
 	)
 	if team then
-		line(string.format("%d coins, +%d each when %s", request.Pay, team.Bonus, team.When), Enum.Font.GothamBold, 12, 30, THEME.Gold)
+		line(string.format("%d coins, +%d each when done", request.Pay, team.Bonus), Enum.Font.GothamBold, 12, 16, THEME.Gold)
 	else
-		line(string.format("%d coins, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 12, 30, THEME.Gold)
+		line(string.format("%d coins, up to +%d for speed", request.Pay, reason.BonusMax), Enum.Font.GothamBold, 12, 16, THEME.Gold)
 	end
 	local accept = new("TextLabel", {
 		Name = "Accept",
@@ -1997,7 +1998,6 @@ views.teamRequest = function(job, leg, names, claimed)
 		Total = job.Total or #animals,
 		Bonus = job.Bonus or Config.Team.Bonus,
 		Label = if relay then string.format("RELAY: LEG %d OF %d", leg, legs) else "ALL PILOTS HELP",
-		When = if relay then "the relay is done" else "all are out",
 		Claimed = claimed == true,
 	}
 	-- Part way along a relay it is a volunteer who meets the plane, not the family.
@@ -2716,6 +2716,13 @@ local function updateHud(input)
 	local covers = { map }
 	if live.coachCard and live.coachCard.Visible then
 		table.insert(covers, live.coachCard)
+	end
+	-- Nor may a label sit on the lines of writing under the fuel bar.
+	for _, text in { targetText, warnText, approachText } do
+		if text.Visible and text.Text ~= "" then
+			local size = Vector2.new(text.TextBounds.X, text.AbsoluteSize.Y)
+			table.insert(covers, { AbsolutePosition = text.AbsolutePosition + (text.AbsoluteSize - size) / 2, AbsoluteSize = size })
+		end
 	end
 	for index, entry in labelQueue do
 		local moved = true

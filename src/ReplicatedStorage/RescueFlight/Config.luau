@@ -48,13 +48,18 @@ local Config = {
 	-- The time of day a board's flights are flown at: the afternoon, sunset or night.
 	-- It changes how the flight looks and nothing else. A pilot with fewer than
 	-- AfterFlights flights in the logbook always flies by day; after that each board
-	-- draws one of Times, by Chance. Title is added to the board's heading.
+	-- draws one of Times, by Chance. Title is added to the board's heading, and Logged
+	-- is how the logbook says it.
 	Daylight = {
 		AfterFlights = 2,
+		-- Apron lamps shine only at airfields within this many studs of the plane, and
+		-- nearer still on a phone or tablet, which has less to spare for lights.
+		LampRange = 2500,
+		LampRangeTouch = 900,
 		Times = {
-			{ Key = "day", Title = "", Chance = 55 },
-			{ Key = "dusk", Title = ", this evening", Chance = 25 },
-			{ Key = "night", Title = ", tonight", Chance = 20 },
+			{ Key = "day", Title = "", Logged = "", Chance = 55 },
+			{ Key = "dusk", Title = ", this evening", Logged = "at sunset", Chance = 25 },
+			{ Key = "night", Title = ", tonight", Logged = "at night", Chance = 20 },
 		},
 	},
 
