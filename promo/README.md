@@ -4,6 +4,8 @@ Finished promo videos for Rescue Flight, and the scripts that cut them.
 
 - `rescue-flight-promo-sample.mp4`: the first sample. 40 seconds, 1920x1080, silent, captions under the picture.
 - `cut_sample.py`: cuts that sample from the raw clips. The shot list at the top says which clip, which seconds and which caption.
+- `cut_narrated.py`: cuts the narrated version: the same footage timed to a voice take, with a music bed and the narration as captions. `python promo/cut_narrated.py 1` or `2` picks the voice take. The voice and music files live in `raw/audio/`.
+- `rescue-flight-promo-narrated-take1.mp4`, `-take2.mp4`: the narrated version, 33 seconds, one file per voice take. Take 1 is the one published on YouTube: https://youtu.be/6ayMMbxQQGU
 - `promo-video-skill.md`: the step-by-step method, also saved in Studio as the `rescue-flight-promo-video` skill. If you change one, change the other.
 - `raw/`: the raw gameplay recordings. Not in git (they are large); they live on the computer that recorded them.
 
