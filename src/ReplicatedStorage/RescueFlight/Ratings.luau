@@ -1,6 +1,7 @@
 -- Pilot ratings: the milestones a pilot earns by flying, each of which opens a kind of
--- request. A rating is worked out from the logbook's totals every time it is asked
--- for, so there is nothing extra to save and nothing a client can award itself.
+-- request. A rating takes two things: the logbook's totals must show what it asks
+-- for, and then its checkride must be flown (the logbook counts those passed, in
+-- Checkrides). Both are kept by the server, so a client cannot award itself one.
 -- Pure rules: no instances, no storage. The ladder is cfg.Ratings, lowest first.
 
 local Ratings = {}
@@ -26,6 +27,11 @@ local function earned(rating, book)
 	return true
 end
 
+local function passed(book)
+	local value = book and book.Checkrides
+	return if type(value) == "number" then value else 0
+end
+
 -- The rating with this key and its place on the ladder, or nil.
 function Ratings.named(cfg, key)
 	for index, rating in cfg.Ratings do
@@ -36,17 +42,36 @@ function Ratings.named(cfg, key)
 	return nil
 end
 
--- The pilot's rating and its place on the ladder: the highest one earned with every
--- one below it. A pilot always holds the first.
+-- The pilot's rating and its place on the ladder: the highest one whose totals are
+-- in the logbook and whose checkride is passed, with every one below it. A pilot
+-- always holds the first.
 function Ratings.of(cfg, book)
 	local held = 1
 	for index = 2, #cfg.Ratings do
-		if not earned(cfg.Ratings[index], book) then
+		if not earned(cfg.Ratings[index], book) or passed(book) < index - 1 then
 			break
 		end
 		held = index
 	end
 	return cfg.Ratings[held], held
+end
+
+-- The rating whose checkride is due: the next one up, once the logbook shows what it
+-- asks for. Nil if there is more flying to do first, or nothing left to earn.
+function Ratings.checkride(cfg, book)
+	local _, held = Ratings.of(cfg, book)
+	local rating = cfg.Ratings[held + 1]
+	if rating and rating.Checkride and earned(rating, book) then
+		return rating
+	end
+	return nil
+end
+
+-- Whether a flight (a logbook entry) passes the rating's checkride: the animals were
+-- delivered, at night if the checkride is a night one.
+function Ratings.passes(rating, entry)
+	local ride = rating.Checkride
+	return ride ~= nil and entry.Delivered == true and #entry.Animals > 0 and (not ride.Night or entry.Time == "night")
 end
 
 -- Whether the pilot holds the rating with this key, or a higher one.

@@ -199,6 +199,73 @@ function Requests.make(cfg, fromName, pickupName, dropoffName, reason, animals, 
 	return makeRequest(cfg, stripNamed(cfg, fromName), { pickup = stripNamed(cfg, pickupName), dropoff = stripNamed(cfg, dropoffName) }, reason, animals, moods, plane or cfg.Planes[1], weather)
 end
 
+-- The checkride for a rating (an entry of cfg.Ratings with a Checkride): one set
+-- request from wherever the plane is parked. Its route is the shortest that fits what
+-- the checkride asks for: through the storm with the animals aboard or clear of it,
+-- longer than a new pilot's hops or not. request.Checkride says which rating it is for.
+-- `others` are requests already on the board: their animals are left to them.
+function Requests.checkride(cfg, rng, rating, fromName, plane, weather, others)
+	local ride = rating.Checkride
+	plane = plane or cfg.Planes[1]
+	local from = stripNamed(cfg, fromName)
+	local reason = cfg.Reasons[1]
+	for _, candidate in cfg.Reasons do
+		if candidate.Key == ride.Reason then
+			reason = candidate
+		end
+	end
+	local best, bestScore, bestLength
+	for _, pickup in cfg.Strips do
+		for _, dropoff in cfg.Strips do
+			local leg = flatDistance(pickup.Center, dropoff.Center)
+			if pickup.Name ~= fromName and dropoff.Name ~= pickup.Name and leg <= (cfg.MaxLeg or math.huge) then
+				local score = 0
+				if weather then
+					local loaded = Requests.crossesStorm(weather, pickup.Center, dropoff.Center)
+					if ride.Storm then
+						score += if loaded then 2 else 0
+					elseif loaded or Requests.crossesStorm(weather, from.Center, pickup.Center) then
+						score -= 2
+					end
+				end
+				local long = leg > (cfg.ShortLeg or 0)
+				score += if (ride.Long == true) == long then 1 else 0
+				local length = flatDistance(from.Center, pickup.Center) + leg
+				if not best or score > bestScore or (score == bestScore and length < bestLength) then
+					best, bestScore, bestLength = { pickup = pickup, dropoff = dropoff }, score, length
+				end
+			end
+		end
+	end
+	local taken = {}
+	for _, other in others or {} do
+		for _, animal in other.Animals do
+			taken[animal.Name] = true
+		end
+	end
+	local own = {}
+	for _, animal in cfg.Animals do
+		if not animal.Team and not taken[animal.Name] then
+			table.insert(own, animal)
+		end
+	end
+	local animals, moods = {}, {}
+	for _, animal in shuffled(own, rng) do
+		if #animals >= (ride.Animals or 1) then
+			break
+		end
+		table.insert(animals, animal)
+		if #Requests.trips(cfg, animals, plane) > reason.MaxTrips then
+			table.remove(animals)
+		else
+			moods[animal.Name] = if ride.Scared then "scared" else "playful"
+		end
+	end
+	local request = makeRequest(cfg, from, best, reason, animals, moods, plane, weather)
+	request.Checkride = { Key = rating.Key, Name = rating.Name, Task = ride.Task, Night = ride.Night == true }
+	return request
+end
+
 function Requests.firstFlight(cfg, fromName, plane)
 	plane = plane or cfg.Planes[1]
 	local from = stripNamed(cfg, fromName)
@@ -405,7 +472,10 @@ function Requests.describe(cfg, request)
 	local why, done
 	-- A load from a job the pilots share (request.Team) has its own story.
 	local team = request.Team
-	if team and team.Kind == "relay" then
+	if request.Checkride then
+		why = string.format("Your checkride: %s. Deliver %s safely for your %s certificate.", request.Checkride.Task, if many then "them" else names, request.Checkride.Name)
+		done = string.format("%s %s safely in %s.", names, are, dropoff)
+	elseif team and team.Kind == "relay" then
 		local final = stripNamed(cfg, team.Final).Town
 		if team.Leg < team.Legs then
 			why = string.format("A relay to a new family in %s. Fly this leg: another pilot, or you, takes over at %s.", final, dropoff)

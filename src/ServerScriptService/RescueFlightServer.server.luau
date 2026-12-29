@@ -191,7 +191,8 @@ end)
 -- Test hooks, in Studio only, set as attributes of a player on the server:
 --   DebugGrant: gives that pilot the coins.
 --   DebugFlights: gives that pilot the logbook totals of someone with that many
---     flights, to test pilot ratings.
+--     flights, to test pilot ratings, with every checkride passed, or as many as
+--     DebugCheckrides says (set that first).
 --   DebugTeamHelp: a made-up pilot flies that leg of the open relay (or, with 0, a
 --     load of the big job), so that one tester can see a job shared.
 --   DebugTeamHold: the made-up pilot takes that leg's load (0: one of the big job's)
@@ -257,7 +258,7 @@ if RunService:IsStudio() then
 		end)
 		player:GetAttributeChangedSignal("DebugFlights"):Connect(function()
 			profiles:load(player.UserId)
-			profiles:logged(player.UserId, player:GetAttribute("DebugFlights"))
+			profiles:logged(player.UserId, player:GetAttribute("DebugFlights"), player:GetAttribute("DebugCheckrides"))
 		end)
 	end
 	Players.PlayerAdded:Connect(watch)

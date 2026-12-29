@@ -830,8 +830,10 @@ local function showLogbook(visible)
 		TextWrapped = true,
 		RichText = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		Text = if nextRating
-			then string.format('<font color="#FFCD5A"><b>Next rating: %s.</b></font> %s. Opens %s.', nextRating.Name, Logbook.Ratings.progressWords(progress), nextRating.Opens)
+		Text = if nextRating and Logbook.Ratings.checkride(Config, logbook)
+			then string.format('<font color="#FFCD5A"><b>Next rating: %s.</b></font> Your checkride is on the request board. Opens %s.', nextRating.Name, nextRating.Opens)
+			elseif nextRating
+			then string.format('<font color="#FFCD5A"><b>Next rating: %s.</b></font> %s, then a checkride. Opens %s.', nextRating.Name, Logbook.Ratings.progressWords(progress), nextRating.Opens)
 			else '<font color="#FFCD5A"><b>You hold every rating.</b></font> Dispatch offers you everything it has.',
 		LayoutOrder = -1,
 		ZIndex = 22,
@@ -1802,13 +1804,17 @@ local function finish(title, payout, detail, delay, toStrip, delivered, animals)
 	end
 	coinsHeld = true
 	local _, ratedBefore = Logbook.Ratings.of(Config, logbook)
-	logFlight(Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes, views.daylight and views.daylight.Key))
-	-- A flight that earns the pilot a new rating says so on the result panel.
+	local entry = Logbook.entry(mission.request, toStrip, delivered, mission.elapsed, payout, outcomes, views.daylight and views.daylight.Key)
+	entry.Checkride = mission.request.Checkride and mission.request.Checkride.Key
+	logFlight(entry)
+	-- A checkride that earns the pilot a new rating says so on the result panel.
 	local rated, ratedNow = Logbook.Ratings.of(Config, logbook)
 	-- The certificate follows once the coins have been counted.
 	if ratedNow > ratedBefore then
-		detail = string.format('%s\n<font color="#FFCD5A">New rating: %s.</font>', detail, rated.Name)
+		detail = string.format('%s\n<font color="#FFCD5A">Checkride passed. New rating: %s.</font>', detail, rated.Name)
 		views.newRating = rated
+	elseif mission.request.Checkride then
+		detail = string.format('%s\n<font color="#FFB4A0">Checkride not passed.</font> It will be on the board again.', detail)
 	end
 	player:SetAttribute("Rating", rated.Key)
 	if mission.request.Team and remotes then
@@ -1847,6 +1853,16 @@ local function acceptRequest(index)
 	if request.Reason.StormBurn then
 		weather = { wind = weather.wind, cells = weather.cells, burnFactor = request.Reason.StormBurn }
 		state.weather = weather
+	end
+	-- A night checkride is flown after dark, whatever time the board was dealt at.
+	if request.Checkride and request.Checkride.Night then
+		for _, time in Config.Daylight.Times do
+			if time.Key == "night" then
+				views.daylight = time
+			end
+		end
+		sky.setTime("night")
+		player:SetAttribute("Daylight", "night")
 	end
 	if views.dismiss then
 		views.dismiss() -- a request accepted any other way than by the title's button
@@ -1900,7 +1916,9 @@ local function boardCard(index, request)
 	}, boardCards)
 	new("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
 	local team = request.Team
-	Ui.styleCard(card, if team then Config.Team.Color else reason.Color)
+	-- A checkride's card is marked as one, in its own colour.
+	local accent = if request.Checkride then Config.Checkride.Color elseif team then Config.Team.Color else reason.Color
+	Ui.styleCard(card, accent)
 	new("UISizeConstraint", { MaxSize = Vector2.new(320, math.huge) }, card)
 	local body = new("Frame", {
 		Position = UDim2.fromOffset(10, 8),
@@ -1928,9 +1946,9 @@ local function boardCard(index, request)
 	end
 	local white = Color3.new(1, 1, 1)
 	local soft = Color3.fromRGB(200, 208, 222)
-	local tag = line(if team then team.Label else reason.Label, Enum.Font.GothamBold, 12, 22, white)
+	local tag = line(if request.Checkride then Config.Checkride.Label elseif team then team.Label else reason.Label, Enum.Font.GothamBold, 12, 22, white)
 	tag.BackgroundTransparency = 0
-	tag.BackgroundColor3 = if team then Config.Team.Color else reason.Color
+	tag.BackgroundColor3 = accent
 	tag.TextXAlignment = Enum.TextXAlignment.Center
 	tag.TextYAlignment = Enum.TextYAlignment.Center
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, tag)
@@ -2010,7 +2028,7 @@ views.drawBoard = function()
 	for index, request in requests do
 		local card = boardCard(index, request)
 		first = first or card
-		table.insert(summary, string.format("%s%s:%s>%s", if request.Team then "team-" else "", request.Reason.Key, request.Pickup, request.Dropoff))
+		table.insert(summary, string.format("%s%s:%s>%s", if request.Checkride then "checkride-" elseif request.Team then "team-" else "", request.Reason.Key, request.Pickup, request.Dropoff))
 	end
 	player:SetAttribute("Requests", table.concat(summary, ";"))
 	return first
@@ -2176,14 +2194,18 @@ local function openBoard()
 	local allowed = Logbook.Ratings.allowed(Config, held)
 	player:SetAttribute("Rating", rated.Key)
 	views.allowed = allowed
+	views.boardLoaded = logbookLoaded
 	views.newRating = nil
 	views.certificate.hide()
 	-- Under the cards, what the next rating is and how far off. Not on the first board.
 	local nextRating, progress = Logbook.Ratings.next(Config, logbook)
 	local hint = boardPanel.NextRating
 	hint.Visible = nextRating ~= nil and logbookLoaded and logbook.Flights > 0
-	if hint.Visible then
-		hint.Text = string.format('<font color="#FFCD5A"><b>%s</b></font> in %s: opens %s.', nextRating.Name, Logbook.Ratings.remainingWords(progress), nextRating.Opens)
+	local due = if logbookLoaded and logbook.Flights > 0 then Logbook.Ratings.checkride(Config, logbook) else nil
+	if hint.Visible and due then
+		hint.Text = string.format('<font color="#FFCD5A"><b>%s</b></font>: pass the checkride to earn it. Opens %s.', nextRating.Name, nextRating.Opens)
+	elseif hint.Visible then
+		hint.Text = string.format('<font color="#FFCD5A"><b>%s</b></font> in %s, then a checkride: opens %s.', nextRating.Name, Logbook.Ratings.remainingWords(progress), nextRating.Opens)
 	end
 	boardCards.Size = UDim2.new(1, -16, 1, if hint.Visible then -66 else -44)
 	requests = Requests.roll(Config, rng, state.strip, weather, plane, allowed)
@@ -2192,6 +2214,14 @@ local function openBoard()
 	if logbookLoaded and logbook.Flights == 0 and not player:GetAttribute("DebugSeed") then
 		weather = FlightModel.calmWeather()
 		requests = { Requests.firstFlight(Config, state.strip, plane) }
+	end
+	-- A pilot whose logbook shows what the next rating asks for is offered its
+	-- checkride, first on the board, in place of one of the usual requests.
+	if due then
+		if #requests > 1 then
+			table.remove(requests)
+		end
+		table.insert(requests, 1, Requests.checkride(Config, rng, due, state.strip, plane, weather, requests))
 	end
 	state.weather = weather
 	mission = idleMission()
@@ -2388,9 +2418,10 @@ applyPlane = function()
 	if changed then
 		buildPlane(to)
 	end
-	-- A new pilot's board may have been dealt before the logbook arrived to say so.
-	local firstBoard = logbookLoaded and logbook.Flights == 0 and #requests ~= 1 and not player:GetAttribute("DebugSeed")
-	if (changed or firstBoard) and mission and mission.phase == "board" then
+	-- The board may have been dealt before the logbook arrived: then it was dealt as if
+	-- for a stranger, without the pilot's rating, first flight or checkride.
+	local early = logbookLoaded and views.boardLoaded == false
+	if (changed or early) and mission and mission.phase == "board" then
 		openBoard()
 	end
 end

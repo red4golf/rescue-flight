@@ -10,10 +10,17 @@ return function(t)
 	local FM = require(ReplicatedStorage.RescueFlight.FlightModel)
 	local expect = t.expect
 
+	-- A new logbook with every checkride passed, so that totals alone decide the rating.
+	local function seasoned()
+		local book = Logbook.new()
+		book.Checkrides = #cfg.Ratings - 1
+		return book
+	end
+
 	-- A logbook with exactly what the rating with this key asks for.
 	local function bookFor(key)
 		local rating = Ratings.named(cfg, key)
-		local book = Logbook.new()
+		local book = seasoned()
 		book.Flights = rating.Flights or 0
 		book.Animals = math.max(rating.Animals or 0, rating.Relaxed or 0)
 		book.Relaxed = rating.Relaxed or 0
@@ -27,7 +34,7 @@ return function(t)
 	end
 
 	t.test("a new pilot is a student, and the ladder only climbs", function()
-		expect.equal(Ratings.of(cfg, Logbook.new()).Key, "student")
+		expect.equal(Ratings.of(cfg, seasoned()).Key, "student")
 		expect.equal(Ratings.of(cfg, nil).Key, "student")
 		local last = { Flights = 0, Animals = 0, Relaxed = 0 }
 		for index, rating in cfg.Ratings do
@@ -61,7 +68,7 @@ return function(t)
 	end)
 
 	t.test("flights alone do not earn a rating that asks for relaxed arrivals", function()
-		local book = Logbook.new()
+		local book = seasoned()
 		book.Flights, book.Animals, book.Relaxed = 500, 500, 0
 		local held = Ratings.of(cfg, book)
 		local wanted = Ratings.next(cfg, book)
@@ -71,7 +78,7 @@ return function(t)
 	end)
 
 	t.test("the next rating says how far along the pilot is", function()
-		local book = Logbook.new()
+		local book = seasoned()
 		book.Flights = 5
 		book.Animals, book.Relaxed = 9, 2
 		expect.equal(Ratings.of(cfg, book).Key, "private")
@@ -103,7 +110,7 @@ return function(t)
 		local mid = Ratings.allowed(cfg, private)
 		expect.truthy(mid.Night and mid.Reasons.medical and mid.Reasons.adoption)
 		expect.falsy(mid.Storms)
-		expect.equal(Ratings.allowedFor(cfg, Logbook.new()).MaxLeg, cfg.ShortLeg)
+		expect.equal(Ratings.allowedFor(cfg, seasoned()).MaxLeg, cfg.ShortLeg)
 	end)
 
 	t.test("a student's board has short hops, clear of the storm, for the reasons opened", function()
@@ -163,7 +170,7 @@ return function(t)
 	end)
 
 	t.test("what is left to do for the next rating is put in words", function()
-		local book = Logbook.new()
+		local book = seasoned()
 		book.Flights, book.Animals, book.Relaxed = 7, 12, 3
 		local wanted, progress = Ratings.next(cfg, book)
 		expect.equal(wanted.Key, "instrument")
@@ -205,10 +212,150 @@ return function(t)
 		expect.truthy(Requests.permits(cfg, vet, top))
 	end)
 
+	-- A flight report, as a client sends it.
+	local function flight(checkride, delivered, time)
+		return {
+			Reason = "adoption",
+			From = "Home",
+			To = "Seal",
+			Delivered = delivered,
+			Seconds = 60,
+			Payout = 50,
+			Time = time,
+			Checkride = checkride,
+			Animals = { { Name = cfg.Animals[1].Name, Mood = "playful", Calm = 1 } },
+		}
+	end
+
+	t.test("every rating above the first has a checkride", function()
+		for index, rating in cfg.Ratings do
+			expect.equal(rating.Checkride ~= nil, index > 1)
+			if rating.Checkride then
+				expect.truthy(type(rating.Checkride.Task) == "string")
+				expect.truthy(Logbook.reasonNamed(cfg, rating.Checkride.Reason) ~= nil)
+			end
+		end
+	end)
+
+	t.test("the totals alone do not give a rating: its checkride comes due", function()
+		local book = bookFor("private")
+		book.Checkrides = 0
+		expect.equal(Ratings.of(cfg, book).Key, "student")
+		expect.equal(Ratings.checkride(cfg, book).Key, "private")
+		-- Not before the totals are there, and not once every rating is held.
+		book.Flights -= 1
+		expect.equal(Ratings.checkride(cfg, book), nil)
+		local top = bookFor("multi")
+		for _, rating in cfg.Ratings do
+			top.Flights = math.max(top.Flights, rating.Flights or 0)
+			top.Animals = math.max(top.Animals, rating.Animals or 0, rating.Relaxed or 0)
+			top.Relaxed = math.max(top.Relaxed, rating.Relaxed or 0)
+		end
+		expect.equal(Ratings.of(cfg, top).Key, "multi")
+		expect.equal(Ratings.checkride(cfg, top), nil)
+		-- With the totals for everything, the checkrides still come one at a time.
+		top.Checkrides = 1
+		expect.equal(Ratings.of(cfg, top).Key, "private")
+		expect.equal(Ratings.checkride(cfg, top).Key, "instrument")
+	end)
+
+	t.test("a checkride flown and delivered earns the rating, and only then", function()
+		local book = bookFor("private")
+		book.Checkrides = 0
+		-- An ordinary flight earns nothing, however many there are.
+		expect.equal(Logbook.record(cfg, book, flight(nil, true, "night"), 100).Checkride, nil)
+		expect.equal(Ratings.of(cfg, book).Key, "student")
+		-- Nor does the checkride if the animals did not arrive, or it was flown by day.
+		expect.equal(Logbook.record(cfg, book, flight("private", false, "night"), 200).Checkride, nil)
+		expect.equal(Logbook.record(cfg, book, flight("private", true, "day"), 300).Checkride, nil)
+		-- Nor one for a rating that is not the one due.
+		expect.equal(Logbook.record(cfg, book, flight("multi", true, "night"), 400).Checkride, nil)
+		expect.equal(Logbook.record(cfg, book, flight("nonsense", true, "night"), 500).Checkride, nil)
+		expect.equal(book.Checkrides, 0)
+		-- Delivered after dark, it does, and the flight is marked in the logbook.
+		local entry = Logbook.record(cfg, book, flight("private", true, "night"), 600)
+		expect.equal(entry.Checkride, "private")
+		expect.equal(book.Checkrides, 1)
+		expect.equal(Ratings.of(cfg, book).Key, "private")
+		expect.truthy(string.find(Logbook.describe(cfg, entry).detail, "Checkride passed: Private Pilot", 1, true) ~= nil)
+		-- It cannot be passed twice.
+		expect.equal(Logbook.record(cfg, book, flight("private", true, "night"), 700).Checkride, nil)
+		expect.equal(book.Checkrides, 1)
+	end)
+
+	t.test("checkrides passed survive storage, held to the ladder", function()
+		local book = bookFor("private")
+		book.Checkrides = 1
+		expect.equal(Logbook.clean(cfg, book).Checkrides, 1)
+		book.Checkrides = 99
+		expect.equal(Logbook.clean(cfg, book).Checkrides, #cfg.Ratings - 1)
+		book.Checkrides = "all of them"
+		expect.equal(Logbook.clean(cfg, book).Checkrides, 0)
+		-- A logbook saved before there were checkrides has none.
+		book.Checkrides = nil
+		expect.equal(Ratings.of(cfg, Logbook.clean(cfg, book)).Key, "student")
+	end)
+
+	t.test("a checkride request is what its rating sets", function()
+		for seed = 1, 12 do
+			local weather = FM.rollWeather(cfg, Random.new(seed))
+			for _, rating in cfg.Ratings do
+				local ride = rating.Checkride
+				if ride then
+					for _, strip in cfg.Strips do
+						local request = Requests.checkride(cfg, Random.new(seed), rating, strip.Name, cfg.Planes[1], weather)
+						expect.equal(request.Checkride.Key, rating.Key)
+						expect.equal(request.Checkride.Night, ride.Night == true)
+						expect.equal(request.Reason.Key, ride.Reason)
+						expect.truthy(#request.Animals >= 1 and #request.Animals <= ride.Animals)
+						expect.truthy(request.Trips <= request.Reason.MaxTrips)
+						expect.truthy(request.Pickup ~= strip.Name and request.Pickup ~= request.Dropoff)
+						expect.truthy(legOf(request) <= cfg.MaxLeg)
+						for _, animal in request.Animals do
+							expect.equal(request.Moods[animal.Name], if ride.Scared then "scared" else "playful")
+						end
+						-- It leaves alone the animals of requests already on the board.
+						local board = Requests.roll(cfg, Random.new(seed), strip.Name, weather, cfg.Planes[1], nil)
+						local beside = Requests.checkride(cfg, Random.new(seed), rating, strip.Name, cfg.Planes[1], weather, board)
+						for _, other in board do
+							for _, animal in other.Animals do
+								expect.equal(table.find(beside.Animals, animal), nil)
+							end
+						end
+						-- Its words name the rating.
+						expect.truthy(string.find(Requests.describe(cfg, request).why, rating.Name, 1, true) ~= nil)
+						-- Where some hop from here runs through the storm with the animals
+						-- aboard, a storm checkride takes one, and where some route stays
+						-- clear, any other checkride does.
+						local stormLeg, clearRoute = false, false
+						for _, pickup in cfg.Strips do
+							for _, dropoff in cfg.Strips do
+								local a, b = pickup.Center, dropoff.Center
+								local leg = math.sqrt((a.X - b.X) ^ 2 + (a.Z - b.Z) ^ 2)
+								if pickup.Name ~= strip.Name and dropoff.Name ~= pickup.Name and leg <= cfg.MaxLeg then
+									local loaded = Requests.crossesStorm(weather, a, b)
+									stormLeg = stormLeg or loaded
+									clearRoute = clearRoute or not (loaded or Requests.crossesStorm(weather, strip.Center, a))
+								end
+							end
+						end
+						if ride.Storm and stormLeg then
+							local a = Requests.stripNamed(cfg, request.Pickup).Center
+							local b = Requests.stripNamed(cfg, request.Dropoff).Center
+							expect.truthy(Requests.crossesStorm(weather, a, b))
+						elseif not ride.Storm and clearRoute then
+							expect.falsy(request.Stormy)
+						end
+					end
+				end
+			end
+		end
+	end)
+
 	t.test("a plane that needs a rating cannot be bought without it", function()
 		local twin = Requests.planeNamed(cfg, "twin")
 		expect.truthy(twin.Rating ~= nil)
-		local book = Logbook.new()
+		local book = seasoned()
 		book.Coins = twin.Price + 100
 		local ok, why = Logbook.buy(cfg, book, "twin")
 		expect.falsy(ok)
@@ -224,6 +371,6 @@ return function(t)
 		expect.truthy(Logbook.buy(cfg, rated, "twin"))
 		expect.equal(rated.Plane, "twin")
 		-- A plane with no rating asked is open to anyone.
-		expect.truthy(Ratings.mayFly(cfg, Logbook.new(), Requests.planeNamed(cfg, "six")))
+		expect.truthy(Ratings.mayFly(cfg, seasoned(), Requests.planeNamed(cfg, "six")))
 	end)
 end

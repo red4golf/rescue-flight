@@ -13,7 +13,7 @@ Logbook.Ratings = Ratings
 Logbook.Version = 1
 
 function Logbook.new()
-	return { Version = Logbook.Version, Coins = 0, Flights = 0, Night = 0, Animals = 0, Relaxed = 0, Entries = {}, Plane = "four", Planes = { "four" } }
+	return { Version = Logbook.Version, Coins = 0, Flights = 0, Night = 0, Animals = 0, Relaxed = 0, Checkrides = 0, Entries = {}, Plane = "four", Planes = { "four" } }
 end
 
 local function reasonNamed(cfg, key)
@@ -161,6 +161,8 @@ function Logbook.cleanEntry(cfg, raw)
 		When = wholeNumber(raw.When, 0, 4102444800),
 		Heard = raw.Heard == true,
 		Time = timeNamed(cfg, raw.Time).Key,
+		-- The rating this flight was the checkride for, if it was one.
+		Checkride = if type(raw.Checkride) == "string" and Ratings.named(cfg, raw.Checkride) then raw.Checkride else nil,
 		Animals = animals,
 	}
 end
@@ -228,6 +230,7 @@ function Logbook.clean(cfg, raw)
 	book.Night = wholeNumber(raw.Night, 0, book.Flights)
 	book.Animals = wholeNumber(raw.Animals, 0, 1e7)
 	book.Relaxed = wholeNumber(raw.Relaxed, 0, book.Animals)
+	book.Checkrides = wholeNumber(raw.Checkrides, 0, #cfg.Ratings - 1)
 	-- Planes: only ones the game knows, each once; the starter plane is always owned.
 	if type(raw.Planes) == "table" then
 		for index, key in raw.Planes do
@@ -253,11 +256,19 @@ end
 
 -- Adds a finished flight, newest first, and pays its coins. A flight that carried no
 -- animals pays but is not written down. Flights flown at night are counted. Only the newest cfg.Logbook.MaxEntries flights
--- are kept in full; the totals remember the rest. Returns the cleaned entry, or nil.
+-- are kept in full; the totals remember the rest. A flight flown as the checkride that
+-- is due, and passed, counts as one; any other loses the mark. Returns the cleaned
+-- entry, or nil.
 function Logbook.record(cfg, book, rawEntry, now)
 	local entry = Logbook.cleanEntry(cfg, rawEntry)
 	if not entry then
 		return nil
+	end
+	local due = Ratings.checkride(cfg, book)
+	if entry.Checkride and due and due.Key == entry.Checkride and Ratings.passes(due, entry) then
+		book.Checkrides = (book.Checkrides or 0) + 1
+	else
+		entry.Checkride = nil
 	end
 	entry.When = wholeNumber(now, 0, 4102444800)
 	book.Coins += entry.Payout
@@ -311,7 +322,13 @@ function Logbook.describe(cfg, entry)
 		label = reason.Label,
 		color = reason.Color,
 		route = string.format("%s to %s", from, to),
-		detail = string.format("%d coins, %d s%s", entry.Payout, entry.Seconds, if logged ~= "" then ", " .. logged else ""),
+		detail = string.format(
+			"%d coins, %d s%s%s",
+			entry.Payout,
+			entry.Seconds,
+			if logged ~= "" then ", " .. logged else "",
+			if entry.Checkride then ". Checkride passed: " .. Ratings.named(cfg, entry.Checkride).Name else ""
+		),
 		animals = lines,
 	}
 end

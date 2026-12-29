@@ -140,11 +140,20 @@ local Config = {
 	-- the rating adds, to follow "Now open:" and "Opens".
 	Ratings = {
 		{ Key = "student", Name = "Student Pilot", Opens = "adoptions and full shelters, on short routes in clear daylight", Reasons = { "adoption", "overcrowded" } },
-		{ Key = "private", Name = "Private Pilot", Flights = 3, Opens = "night flights, longer routes and vet requests", Reasons = { "medical" }, LongRoutes = true, Night = true },
-		{ Key = "instrument", Name = "Instrument Rating", Flights = 8, Relaxed = 6, Opens = "routes through the storm, and flood evacuations", Reasons = { "disaster" }, Storms = true },
-		{ Key = "commercial", Name = "Commercial Pilot", Flights = 15, Animals = 25, Opens = "larger groups, for a plane with the room", BigLoads = true },
-		{ Key = "multi", Name = "Multi-Engine Rating", Flights = 24, Relaxed = 20, Opens = "the Osprey Twin, in the hangar" },
+		{ Key = "private", Name = "Private Pilot", Flights = 3, Opens = "night flights, longer routes and vet requests", Reasons = { "medical" }, LongRoutes = true, Night = true,
+			Checkride = { Task = "a longer route, flown after dark", Reason = "adoption", Animals = 1, Night = true, Long = true } },
+		{ Key = "instrument", Name = "Instrument Rating", Flights = 8, Relaxed = 6, Opens = "routes through the storm, and flood evacuations", Reasons = { "disaster" }, Storms = true,
+			Checkride = { Task = "a route through the storm", Reason = "medical", Animals = 1, Storm = true, Scared = true } },
+		{ Key = "commercial", Name = "Commercial Pilot", Flights = 15, Animals = 25, Opens = "larger groups, for a plane with the room", BigLoads = true,
+			Checkride = { Task = "a bigger group than you have flown before", Reason = "overcrowded", Animals = 4 } },
+		{ Key = "multi", Name = "Multi-Engine Rating", Flights = 24, Relaxed = 20, Opens = "the Osprey Twin, in the hangar",
+			Checkride = { Task = "the long way, through the storm, after dark", Reason = "adoption", Animals = 2, Night = true, Storm = true, Long = true } },
 	},
+	-- Checkrides. When the logbook shows what the next rating asks for, the board offers
+	-- that rating's checkride: one set request (its Checkride above: Reason and Animals,
+	-- at Night, on a Long route, through the Storm, with a Scared animal). Delivering the
+	-- animals earns the rating; anything else leaves the checkride on the board.
+	Checkride = { Label = "CHECKRIDE", Color = Color3.fromRGB(176, 128, 28) },
 
 	-- Team requests: jobs every pilot in the server shares (see TeamJobs on the server).
 	-- A relay takes animals between two airfields by way of a third, a leg at a time; a big job is

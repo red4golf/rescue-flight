@@ -94,7 +94,8 @@ Client:
   rating's key.
 
 Server: `DebugGrant` (coins), `DebugFlights` (logbook totals of a pilot with that
-many flights, for ratings; set `DebugRefresh` on the client after), `DebugTeamHelp`, `DebugTeamHold`, `DebugGhost`,
+many flights, for ratings, with every checkride passed, or as many as `DebugCheckrides`
+says if that is set first; set `DebugRefresh` on the client after), `DebugTeamHelp`, `DebugTeamHold`, `DebugGhost`,
 `DebugGhostCall`.
 
 The client reports state through attributes too, among them `Mode`, `Phase`, `Strip`,
@@ -132,6 +133,9 @@ size.
   named ones.** Return named entries only.
 - **Setting an attribute to the value it already has fires nothing.** Clear a test
   hook to nil before setting it again.
+- **Test flights change the saved logbook.** The place is published, so a play test
+  saves to the real data store, and `DebugFlights` overwrites the totals for good.
+  Studio's Edit mode cannot write the store to put them back.
 - **`gh` is not installed.** Plain `git` over HTTPS works. Confirm a push with
   `git ls-remote origin refs/heads/main`.
 
@@ -142,4 +146,5 @@ size.
   the game yet. Uploading more needs the folder shared under Assistant Settings (the
   three dots on the Assistant panel in the editor), MCP Permissions, Local file access.
 - **Not yet checked by anyone:** two real players together, real touch input,
-  data-store saving, performance on a real phone.
+  performance on a real phone, and the Commercial and Multi-Engine checkrides flown
+  in the game (the first two were). Saving to the data store was checked and works.

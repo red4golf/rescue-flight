@@ -110,8 +110,9 @@ function Profiles:plane(userId, key, owned)
 end
 
 -- For tests in Studio: gives a pilot who is here the totals of someone with this many
--- flights, two animals on each and one of the two arriving relaxed.
-function Profiles:logged(userId, flights)
+-- flights, two animals on each and one of the two arriving relaxed, and `checkrides`
+-- checkrides passed (every one, if not given).
+function Profiles:logged(userId, flights, checkrides)
 	local session = self.sessions[userId]
 	if not session or type(flights) ~= "number" or flights ~= flights then
 		return
@@ -120,6 +121,7 @@ function Profiles:logged(userId, flights)
 	session.book.Flights = flights
 	session.book.Animals = flights * 2
 	session.book.Relaxed = flights
+	session.book.Checkrides = math.clamp(math.floor(if type(checkrides) == "number" then checkrides else math.huge), 0, #self.cfg.Ratings - 1)
 	session.dirty = true
 end
 
