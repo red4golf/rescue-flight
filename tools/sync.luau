@@ -4,10 +4,10 @@
 -- datamodel (not during a play test) after changing files in the repo.
 --
 -- 1. Serve the repo on this computer (from the repo folder):
---        python -m http.server 8123 --bind 127.0.0.1
+--        python -m http.server 80 --bind 127.0.0.1
 -- 2. Run in Studio (Edit):
 --        local Http = game:GetService("HttpService")
---        return loadstring(Http:GetAsync("http://localhost:8123/tools/sync.luau?t=" .. os.clock(), true))()
+--        return loadstring(Http:GetAsync("http://localhost/tools/sync.luau?t=" .. os.clock(), true))()
 --    With options:
 --        ...)({ dry = true })          -- report what would change, write nothing
 --        ...)({ autopilot = true })    -- also install tests/Autopilot.luau as ReplicatedStorage.DevAutopilot
@@ -32,7 +32,7 @@ local RunService = game:GetService("RunService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
 
 local options = ... or {}
-local BASE = options.base or "http://localhost:8123/"
+local BASE = options.base or "http://localhost/"
 
 if RunService:IsRunning() then
 	error("sync: run this in Edit, with the play test stopped")

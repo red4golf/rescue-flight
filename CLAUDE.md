@@ -31,22 +31,27 @@ These notes are what the code does not tell you. Keep them short and current.
 | `studio/build_*.luau` | Run once in Edit to build the map, terrain, airports, hangar, lighting |
 | `tools/sync.luau` | Pushes the repo's scripts into Studio |
 | `promo/` | Promo videos and their cut scripts (see `promo/README.md`) |
-| `assets/sounds/` | Generated bark and meow clips, not yet uploaded |
+| `assets/sounds/` | Generated bark and meow clips; uploaded, ids in `Config.Sounds` |
 
-The place file is `C:/DEV/Projects/Roblox/Flight.rbxl`, a local file, not published.
-It is not in the repo.
+The place is published to Roblox as the private experience "Rescue Flight" (place id
+128050134681822); open it from Studio's Experiences page. Saving sends a new version
+to Roblox; players see it only after File, Publish. The older local copy is
+`C:/DEV/Projects/Roblox/Flight.rbxl`. Neither is in the repo.
 
 ## Pushing changes into Studio
 
 1. Serve the repo as a background task from the repo folder:
-   `python -m http.server 8123 --bind 127.0.0.1`
+   `python -m http.server 80 --bind 127.0.0.1`
+   The published place only lets Studio fetch from `localhost` with no port (the
+   allowlist takes host names, not ports), so serve on port 80 and pass
+   `base = "http://localhost/"`.
 2. In Studio's Edit datamodel, with the play test stopped:
    ```lua
    local Http = game:GetService("HttpService")
-   return loadstring(Http:GetAsync("http://localhost:8123/tools/sync.luau?t=" .. os.clock(), true))()
+   return loadstring(Http:GetAsync("http://localhost/tools/sync.luau?t=" .. os.clock(), true))({ base = "http://localhost/" })
    ```
-   Pass `({ dry = true })` to see what would change, `({ autopilot = true })` to
-   install the test autopilot, `({ autopilot = false })` to remove it.
+   Add `dry = true` to see what would change, `autopilot = true` to
+   install the test autopilot, `autopilot = false` to remove it.
 3. Stop the web server (only the task you started).
 
 The script compiles each file first and leaves Studio alone if one fails. Read its
@@ -123,6 +128,8 @@ size.
 - **Scripted edits to repo files:** files use LF line endings and tabs. When a script
   makes several replacements, check every match before writing any file, so a failed
   run leaves nothing half-changed.
+- **A table returned from `execute_luau` with both list and named entries loses the
+  named ones.** Return named entries only.
 - **Setting an attribute to the value it already has fires nothing.** Clear a test
   hook to nil before setting it again.
 - **`gh` is not installed.** Plain `git` over HTTPS works. Confirm a push with
@@ -130,9 +137,9 @@ size.
 
 ## Open items that need the owner
 
-- **Animal sounds.** The clips in `assets/sounds/` cannot be uploaded until the place
-  is published and that folder is shared with the Studio assistant (Assistant
-  Settings, MCP Permissions, Local file access). Do not copy the files elsewhere to
-  get round this. Once uploaded, the ids go in `Config.Sounds.Bark` and `.Meow`.
+- **Animal sounds.** The six clips in `assets/sounds/` are uploaded and wired in
+  (`Config.Sounds.Bark1`-`Bark4`, `Meow1`-`Meow2`), but nobody has listened to them in
+  the game yet. Uploading more needs the folder shared under Assistant Settings (the
+  three dots on the Assistant panel in the editor), MCP Permissions, Local file access.
 - **Not yet checked by anyone:** two real players together, real touch input,
   data-store saving, performance on a real phone.

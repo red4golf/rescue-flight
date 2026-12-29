@@ -245,11 +245,18 @@ local Config = {
 		Coins = "rbxassetid://9125726243", -- while the payout counts up
 		Chime = "rbxassetid://9126073064", -- when the count finishes
 		Click = "rbxassetid://15675059323", -- a panel opening, a request accepted
-		-- Animal voices, played as each one hops out of the plane. Left empty until one
-		-- of the takes in assets/sounds has been chosen by ear and uploaded to Roblox.
-		Bark = "",
-		Meow = "",
+		-- Animal voices, played as each one hops out of the plane: the takes in
+		-- assets/sounds, uploaded to the owner's Roblox account. Each animal uses one of
+		-- its kind's takes (see Voices); empty a take's id to leave it out.
+		Bark1 = "rbxassetid://75274221465943",
+		Bark2 = "rbxassetid://104349112881479",
+		Bark3 = "rbxassetid://123561186955602",
+		Bark4 = "rbxassetid://122129483895744",
+		Meow1 = "rbxassetid://119330166320312",
+		Meow2 = "rbxassetid://140144994451183",
 	},
+	-- How many takes of each voice there are in Sounds.
+	Voices = { Bark = 4, Meow = 2 },
 
 	-- Map. Yaw 0 faces -Z; the first strip is where the pilot starts. Name is the key
 	-- used in code; Town is what the player reads, and Label marks it on the minimap.

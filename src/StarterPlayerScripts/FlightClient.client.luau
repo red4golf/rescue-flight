@@ -1578,7 +1578,8 @@ local function steppedOut(entry)
 	local kind = entry.animal.Kind
 	local voice = if kind:find("cat") or kind == "kitten" then "Meow" elseif kind == "rabbit" then nil else "Bark"
 	if voice then
-		sounds.play(voice, 0.5, 0.9 + (entry.index % 3) * 0.1)
+		-- Each animal in the group gets a different take, at a slightly different pitch.
+		sounds.play(voice .. (entry.index % Config.Voices[voice] + 1), 0.5, 0.9 + (entry.index % 3) * 0.1)
 	end
 	task.delay(1.3, function()
 		if not entry.goal or not table.find(animalEntries, entry) then
